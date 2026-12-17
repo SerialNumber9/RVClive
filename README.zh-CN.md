@@ -81,7 +81,6 @@ rvc-workbench compress-index --input model.index --output model_sq8.index --mode
 ```text
 RVC-Workbench/
 ├── desktop/src-tauri/     # Tauri v2 桌面端与 Windows NSIS 安装包配置
-├── docs/                  # 架构技术规格书
 ├── rust/                  # Rust 原生 DSP、WASAPI 虚拟声卡路由与 Axum 控制面
 └── src/rvc_workbench/
     ├── api/               # Python FastAPI REST 与 /ws/stream WebSocket 服务

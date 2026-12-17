@@ -32,11 +32,13 @@ target/
 *.flac
 *.mp3
 
-# Tests & AOCI specs (excluded from public release)
+# Tests, docs, generated schemas & AOCI specs (excluded from public release)
 tests/
+docs/
 aoci.txt
 aoci.*.txt
 .aoci/
+desktop/src-tauri/gen/
 desktop/src-tauri/resources/drivers/
 
 # OS & IDE
