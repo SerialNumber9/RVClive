@@ -1,0 +1,52 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "rvc-workbench"
+version = "0.1.0a1"
+description = "Ultra-low-latency live streaming RVC voice changer with RingBuffer, VAD gate, Causal Confidence Gate, and SOLA splicing"
+readme = "README.md"
+license = {text = "AGPL-3.0-or-later"}
+requires-python = ">=3.10"
+dependencies = [
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.30.0",
+    "pydantic>=2.7.0",
+    "numpy>=1.26.0",
+    "scipy>=1.11.0",
+    "python-multipart>=0.0.9",
+]
+
+[project.optional-dependencies]
+gpu-cu118 = [
+    "torch>=2.3.0",
+    "torchaudio>=2.3.0",
+    "faiss-cpu>=1.8.0",
+    "onnxruntime-gpu>=1.18.0",
+]
+gpu-cu128 = [
+    "torch>=2.7.0",
+    "torchaudio>=2.7.0",
+    "faiss-cpu>=1.8.0",
+    "onnxruntime-gpu>=1.18.0",
+]
+live-audio = [
+    "sounddevice>=0.4.7",
+    "torchfcpe>=0.0.4",
+]
+dev = [
+    "pytest>=8.0.0",
+    "httpx>=0.27.0",
+    "ruff>=0.5.0",
+]
+
+[project.scripts]
+rvc-workbench = "rvc_workbench.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

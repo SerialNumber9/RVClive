@@ -1,0 +1,25 @@
+[package]
+name = "rvc-workbench"
+version = "0.1.0-alpha.1"
+edition = "2021"
+license = "AGPL-3.0-or-later"
+description = "Rust ultra-low-latency RVC live DSP & elastic-VRAM workbench CLI"
+
+[[bin]]
+name = "rvc-workbench"
+path = "src/main.rs"
+
+[dependencies]
+axum = { version = "0.7", features = ["ws"] }
+clap = { version = "4", features = ["derive"] }
+cpal = "0.15"
+hound = "3.5"
+open = "5"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

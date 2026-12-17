@@ -1,0 +1,36 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "RVC-Workbench",
+  "version": "0.1.0-alpha.1",
+  "identifier": "dev.rvcworkbench.desktop",
+  "build": {
+    "frontendDist": "../../src/rvc_workbench/web"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "title": "RVC-Workbench",
+        "width": 1200,
+        "height": 820,
+        "resizable": true,
+        "decorations": false
+      }
+    ]
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "licenseFile": "../../LICENSE",
+    "icon": ["icons/icon.ico", "icons/icon.png"],
+    "resources": {
+      "../../src/rvc_workbench/web/index.html": "resources/web/index.html",
+      "resources/drivers/vbcable/*": "resources/drivers/vbcable/"
+    },
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser"
+      }
+    }
+  }
+}

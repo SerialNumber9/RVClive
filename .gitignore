@@ -1,0 +1,46 @@
+# Python & build artifacts
+__pycache__/
+*.py[cod]
+.venv/
+.venv-build/
+venv/
+.pytest_cache/
+.ruff_cache/
+dist/
+build/
+target/
+*.egg-info/
+
+# Local runtime data & privacy / secrets
+.workbench_data/
+.workbench_live/
+*.log
+*.db
+*.sqlite
+*.sqlite3
+.env
+.env.*
+*.pem
+*.key
+*.secret
+
+# Models & audio data
+*.pth
+*.index
+*.onnx
+*.wav
+*.flac
+*.mp3
+
+# Tests & AOCI specs (excluded from public release)
+tests/
+aoci.txt
+aoci.*.txt
+.aoci/
+desktop/src-tauri/resources/drivers/
+
+# OS & IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

@@ -1,0 +1,778 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RVC-Workbench</title>
+  <style>
+    :root {
+      --bg: #ffffff;
+      --sidebar: #f7f7f8;
+      --surface: #ffffff;
+      --surface-hover: #f3f4f6;
+      --input: #f9fafb;
+      --border: #e5e7eb;
+      --border-strong: #d1d5db;
+      --text: #111827;
+      --text-secondary: #4b5563;
+      --text-muted: #6b7280;
+      --btn-primary-bg: #111827;
+      --btn-primary-fg: #ffffff;
+      --green: #10b981;
+      --amber: #f59e0b;
+      --red: #ef4444;
+      --radius: 10px;
+      --mono: "JetBrains Mono", "Cascadia Code", "SFMono-Regular", Consolas, monospace;
+      --sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+    html, body { height: 100%; margin: 0; background: var(--bg); color: var(--text); font-family: var(--sans); -webkit-font-smoothing: antialiased; }
+
+    .app {
+      display: grid;
+      grid-template-columns: 248px 1fr;
+      height: 100vh;
+      overflow: hidden;
+    }
+
+    /* Sidebar (Codex style) */
+    .sidebar {
+      background: var(--sidebar);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      padding: 14px 12px;
+      gap: 16px;
+      user-select: none;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 4px 8px;
+    }
+    .brand-left { display: flex; align-items: center; gap: 9px; font-weight: 600; font-size: 14px; letter-spacing: -0.02em; }
+    .brand-dot {
+      width: 22px; height: 22px; border-radius: 6px;
+      background: #111827;
+      display: grid; place-items: center; color: #ffffff; font-size: 12px; font-weight: 800;
+    }
+    .ver-pill {
+      font-family: var(--mono); font-size: 11px; color: var(--text-muted);
+      background: var(--surface); border: 1px solid var(--border);
+      padding: 2px 6px; border-radius: 5px;
+    }
+
+    .nav { display: flex; flex-direction: column; gap: 2px; }
+    .nav-label { font-size: 11px; color: var(--text-muted); padding: 6px 10px 4px; text-transform: uppercase; letter-spacing: 0.06em; }
+    .nav-btn {
+      display: flex; align-items: center; gap: 10px;
+      width: 100%; padding: 8px 10px; border-radius: 8px;
+      border: 1px solid transparent; background: transparent;
+      color: var(--text-secondary); font-size: 13px; font-weight: 500;
+      cursor: pointer; text-align: left; transition: all 0.12s ease;
+    }
+    .nav-btn:hover { background: var(--surface); color: var(--text); }
+    .nav-btn.active { background: var(--surface-hover); color: var(--text); border-color: var(--border); }
+    .nav-btn svg { width: 15px; height: 15px; opacity: 0.8; flex-shrink: 0; }
+
+    .sidebar-footer {
+      margin-top: auto;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 11px 12px;
+      display: flex; flex-direction: column; gap: 6px;
+    }
+    .status-row { display: flex; align-items: center; justify-content: space-between; font-size: 12px; }
+    .status-pill { display: inline-flex; align-items: center; gap: 6px; font-weight: 500; color: var(--text); }
+    .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); box-shadow: 0 0 8px rgba(16,185,129,0.55); }
+    .dot.warn { background: var(--amber); box-shadow: 0 0 8px rgba(245,158,11,0.55); }
+    .hw-meta { font-family: var(--mono); font-size: 11px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+    /* Main Workspace */
+    .workspace { display: flex; flex-direction: column; min-width: 0; height: 100vh; }
+
+    .topbar {
+      height: 48px; flex-shrink: 0;
+      border-bottom: 1px solid var(--border);
+      padding: 0 12px 0 24px;
+      display: flex; align-items: center; justify-content: space-between;
+      background: #ffffff;
+      user-select: none;
+    }
+    .win-controls {
+      display: flex; align-items: center; gap: 2px; margin-left: 10px;
+      padding-left: 10px; border-left: 1px solid var(--border);
+    }
+    .win-btn {
+      width: 32px; height: 28px; border: none; border-radius: 6px;
+      background: transparent; color: var(--text-secondary);
+      display: grid; place-items: center; cursor: pointer; font-size: 13px;
+      transition: background 0.1s, color 0.1s;
+    }
+    .win-btn:hover { background: var(--surface-hover); color: var(--text); }
+    .win-btn.close:hover { background: #ef4444; color: #ffffff; }
+    .topbar-title { display: flex; align-items: baseline; gap: 10px; }
+    .topbar-title h1 { margin: 0; font-size: 15px; font-weight: 600; letter-spacing: -0.02em; }
+    .topbar-title span { font-size: 12px; color: var(--text-muted); }
+    .topbar-actions { display: flex; align-items: center; gap: 8px; }
+
+    .content {
+      flex: 1; overflow-y: auto; padding: 22px 24px 36px;
+      max-width: 1120px; width: 100%; margin: 0 auto;
+    }
+
+    /* Buttons */
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      padding: 7px 13px; border-radius: 8px; font-size: 12.5px; font-weight: 500;
+      border: 1px solid var(--border); background: var(--surface); color: var(--text);
+      cursor: pointer; transition: all 0.12s ease;
+    }
+    .btn:hover { background: var(--surface-hover); border-color: var(--border-strong); }
+    .btn-primary { background: var(--btn-primary-bg); color: var(--btn-primary-fg); border-color: var(--btn-primary-bg); font-weight: 600; }
+    .btn-primary:hover { background: #1f2937; border-color: #1f2937; }
+    .btn-danger { color: #dc2626; border-color: rgba(239,68,68,0.3); }
+    .btn-danger:hover { background: rgba(239,68,68,0.08); }
+
+    /* Metric Strip */
+    .metrics-grid {
+      display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 18px;
+    }
+    .metric-card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+      padding: 14px 16px;
+    }
+    .metric-label { font-size: 11.5px; color: var(--text-muted); margin-bottom: 6px; }
+    .metric-value { font-family: var(--mono); font-size: 20px; font-weight: 600; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+    .metric-sub { font-family: var(--mono); font-size: 11px; color: var(--text-secondary); margin-top: 4px; }
+
+    /* Panels */
+    .grid-2 { display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 16px; }
+    .card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+      padding: 18px 20px;
+    }
+    .card-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
+    .card-title { margin: 0; font-size: 13.5px; font-weight: 600; letter-spacing: -0.01em; }
+    .card-hint { font-size: 11.5px; color: var(--text-muted); }
+
+    .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: end; }
+    .field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; min-width: 0; }
+    .field label { font-size: 12px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    input[type="text"], input[type="number"], select {
+      width: 100%; padding: 8px 10px; border-radius: 7px;
+      border: 1px solid var(--border); background: var(--input); color: var(--text);
+      font-size: 13px; font-family: var(--sans); outline: none; transition: border-color 0.12s;
+    }
+    input[type="text"]:focus, input[type="number"]:focus, select:focus { border-color: var(--border-strong); }
+    input[type="range"] { width: 100%; accent-color: #111827; cursor: pointer; }
+
+    .toggle-row {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 10px 12px; border-radius: 8px; background: var(--input); border: 1px solid var(--border);
+      margin-bottom: 14px; font-size: 12.5px;
+    }
+    .toggle-row input { width: 15px; height: 15px; accent-color: #111827; cursor: pointer; }
+
+    .pills { display: flex; flex-wrap: wrap; gap: 6px; }
+    .pill {
+      padding: 5px 10px; border-radius: 6px; font-family: var(--mono); font-size: 11.5px;
+      border: 1px solid var(--border); background: var(--input); color: var(--text-secondary);
+      cursor: pointer; transition: all 0.12s;
+    }
+    .pill:hover { border-color: var(--border-strong); color: var(--text); }
+    .pill.active { background: var(--btn-primary-bg); color: var(--btn-primary-fg); border-color: var(--btn-primary-bg); font-weight: 600; }
+
+    .kv-list { display: flex; flex-direction: column; gap: 8px; }
+    .kv-item {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 8px 10px; border-radius: 7px; background: var(--input); border: 1px solid var(--border);
+      font-size: 12px;
+    }
+    .kv-key { color: var(--text-secondary); }
+    .kv-val { font-family: var(--mono); color: var(--text); }
+
+    .table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+    .table th { text-align: left; color: var(--text-muted); font-weight: 500; padding: 8px 10px; border-bottom: 1px solid var(--border); font-size: 11.5px; }
+    .table td { padding: 10px; border-bottom: 1px solid var(--border); color: var(--text-secondary); }
+    .table td:first-child { color: var(--text); font-weight: 500; font-family: var(--mono); }
+
+    details { margin-top: 14px; }
+    summary { font-size: 11.5px; color: var(--text-muted); cursor: pointer; user-select: none; }
+    pre {
+      margin: 8px 0 0; padding: 12px; border-radius: 8px;
+      background: var(--input); border: 1px solid var(--border);
+      font-family: var(--mono); font-size: 11.5px; color: var(--text-secondary);
+      overflow-x: auto; max-height: 240px;
+    }
+
+    .toast {
+      position: fixed; right: 20px; bottom: 20px; z-index: 50;
+      padding: 9px 14px; border-radius: 8px; font-size: 12.5px;
+      background: var(--surface-hover); border: 1px solid var(--border-strong); color: var(--text);
+      opacity: 0; transform: translateY(8px); pointer-events: none; transition: all 0.18s ease;
+    }
+    .toast.show { opacity: 1; transform: translateY(0); }
+
+    .hidden { display: none !important; }
+    @media (max-width: 900px) {
+      .app { grid-template-columns: 1fr; }
+      .sidebar { display: none; }
+      .metrics-grid { grid-template-columns: repeat(2, 1fr); }
+      .grid-2 { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <aside class="sidebar">
+      <div class="brand" data-tauri-drag-region onmousedown="if(event.button===0)winCmd('drag')" ondblclick="winCmd('maximize')">
+        <div class="brand-left">
+          <div class="brand-dot">R</div>
+          <span>RVC-Workbench</span>
+        </div>
+        <span class="ver-pill" id="verPill">v0.1.0-alpha.1</span>
+      </div>
+
+      <nav class="nav">
+        <div class="nav-label">Workspace</div>
+        <button class="nav-btn active" data-view="live" onclick="switchView('live')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>
+          实时直播 Live
+        </button>
+        <button class="nav-btn" data-view="train" onclick="switchView('train')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v4"/><path d="m16.2 7.8 2.9-2.9"/><path d="M18 12h4"/><path d="m16.2 16.2 2.9 2.9"/><path d="M12 18v4"/><path d="m4.9 19.1 2.9-2.9"/><path d="M2 12h4"/><path d="m4.9 4.9 2.9 2.9"/></svg>
+          离线训练
+        </button>
+        <button class="nav-btn" data-view="models" onclick="switchView('models')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/></svg>
+          模型资产库
+        </button>
+        <button class="nav-btn" data-view="devices" onclick="switchView('devices')">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M15 2v2"/><path d="M15 20v2"/><path d="M2 15h2"/><path d="M2 9h2"/><path d="M20 15h2"/><path d="M20 9h2"/><path d="M9 2v2"/><path d="M9 20v2"/></svg>
+          异构设备池
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="status-row">
+          <span class="status-pill"><span class="dot" id="statusDot"></span><span id="statusText">Live Ready</span></span>
+          <span class="hw-meta" id="tierBadge">--</span>
+        </div>
+        <div class="hw-meta" id="gpuMeta">Detecting hardware...</div>
+      </div>
+    </aside>
+
+    <div class="workspace">
+      <header class="topbar">
+        <div class="topbar-title" data-tauri-drag-region style="flex:1;height:100%;display:flex;align-items:center;" onmousedown="if(event.button===0)winCmd('drag')" ondblclick="winCmd('maximize')">
+          <h1 id="pageTitle" data-tauri-drag-region>实时直播 Live</h1>
+          <span id="pageSub" data-tauri-drag-region>Rust 原生 DSP 管线 · 0 ms 未来帧延迟</span>
+        </div>
+        <div class="topbar-actions">
+          <button class="btn" id="resetBtn">重置缓冲</button>
+          <button class="btn btn-primary" id="benchBtn">测速</button>
+          <div class="win-controls" id="winControls">
+            <button class="win-btn" title="最小化" onclick="event.stopPropagation();winCmd('minimize')">&#x2013;</button>
+            <button class="win-btn" title="最大化 / 还原" onclick="event.stopPropagation();winCmd('maximize')">&#x25A1;</button>
+            <button class="win-btn close" title="关闭" onclick="event.stopPropagation();winCmd('close')">&#x2715;</button>
+          </div>
+        </div>
+      </header>
+
+      <main class="content">
+        <!-- LIVE VIEW -->
+        <section id="view-live">
+          <div class="metrics-grid">
+            <div class="metric-card">
+              <div class="metric-label">平均块延迟</div>
+              <div class="metric-value" id="mMeanLat">-- ms</div>
+              <div class="metric-sub" id="mBudget">预算 80 ms</div>
+            </div>
+            <div class="metric-card">
+              <div class="metric-label">P95 延迟</div>
+              <div class="metric-value" id="mP95Lat">-- ms</div>
+              <div class="metric-sub" id="mOverruns">Overruns: 0</div>
+            </div>
+            <div class="metric-card">
+              <div class="metric-label">L1 热音素命中率</div>
+              <div class="metric-value" id="mHitRate">--%</div>
+              <div class="metric-sub" id="mVramState">resident_gpu</div>
+            </div>
+            <div class="metric-card">
+              <div class="metric-label">当前设备拓扑</div>
+              <div class="metric-value" id="mTopo" style="font-size:16px;padding-top:4px;">auto</div>
+              <div class="metric-sub" id="mRuntime">rust-native</div>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-header">
+                <h2 class="card-title">流式声学参数</h2>
+                <span class="card-hint">实时热更新，无需重启</span>
+              </div>
+              <div class="form-grid">
+                <div class="field">
+                  <label>直播预设</label>
+                  <select id="presetSelect">
+                    <option value="live_balanced">直播均衡（80 ms 切片）</option>
+                    <option value="live_fast_talk">语速偏快 / 含糊保护</option>
+                    <option value="live_ultra_low">极限低延迟（60 ms 切片）</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label>升降调（半音）</label>
+                  <input id="pitchShift" type="number" value="0" min="-24" max="24" />
+                </div>
+                <div class="field">
+                  <label>VAD 静音门限 (dB)</label>
+                  <input id="vadDb" type="number" value="-42" min="-120" max="0" />
+                </div>
+                <div class="field">
+                  <label>基准检索率 index_rate</label>
+                  <input id="indexRate" type="number" value="0.55" step="0.05" min="0" max="1" />
+                </div>
+              </div>
+              <label class="toggle-row">
+                <span>启用因果置信度门控（0 ms 前瞻，防吞音电音）</span>
+                <input id="gateToggle" type="checkbox" checked />
+              </label>
+              <button class="btn btn-primary" style="width:100%;" id="applyBtn">应用直播参数</button>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <h2 class="card-title">音频路由 &amp; 虚拟声卡直通</h2>
+                <span class="card-hint" id="audioStatusHint">未启动</span>
+              </div>
+              <div class="form-grid">
+                <div class="field">
+                  <label>输入麦克风</label>
+                  <select id="audioInSelect"></select>
+                </div>
+                <div class="field">
+                  <label>输出 / 虚拟声卡</label>
+                  <select id="audioOutSelect"></select>
+                </div>
+              </div>
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;">
+                <div id="virtualCableHint" style="font-size:11.5px;color:var(--text-muted);"></div>
+                <button class="btn hidden" id="installDriverBtn" style="flex-shrink:0;" onclick="installDriver()">安装虚拟声卡驱动</button>
+              </div>
+              <div style="display:flex;gap:8px;margin-bottom:14px;">
+                <button class="btn btn-primary" id="audioStartBtn" style="flex:1;">启动实时变声直通</button>
+                <button class="btn" id="audioStopBtn">停止</button>
+                <button class="btn" onclick="loadAudioDevices()">刷新设备</button>
+                <button class="btn" onclick="openCablePanel()">驱动面板</button>
+              </div>
+              <div class="form-grid">
+                <div class="field">
+                  <label>输入增益 (<span id="inGainVal">0</span> dB)</label>
+                  <input id="inGainRange" type="range" min="-24" max="24" step="1" value="0" onchange="saveAudioCfg()" oninput="document.getElementById('inGainVal').textContent=this.value" />
+                </div>
+                <div class="field">
+                  <label>输出增益 (<span id="outGainVal">0</span> dB)</label>
+                  <input id="outGainRange" type="range" min="-36" max="18" step="1" value="0" onchange="saveAudioCfg()" oninput="document.getElementById('outGainVal').textContent=this.value" />
+                </div>
+                <div class="field">
+                  <label>虚拟声卡缓冲 (ms)</label>
+                  <select id="audioBufMs" onchange="saveAudioCfg()">
+                    <option value="20">20 ms（极低延迟）</option>
+                    <option value="40" selected>40 ms（推荐）</option>
+                    <option value="80">80 ms（抗抖动）</option>
+                    <option value="120">120 ms（稳态）</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label>声道与静音</label>
+                  <select id="audioChMode" onchange="saveAudioCfg()">
+                    <option value="stereo" selected>双声道镜像</option>
+                    <option value="mono">仅左声道</option>
+                    <option value="mute">静音输出</option>
+                  </select>
+                </div>
+              </div>
+              <div class="card-header" style="margin-top:6px;">
+                <h2 class="card-title">弹性显存 &amp; 阶段映射</h2>
+                <span class="card-hint" id="elasticLabel">128 MB</span>
+              </div>
+              <div class="field">
+                <label>L1 热音素缓存上限 (MB)</label>
+                <input id="elasticRange" type="range" min="16" max="512" step="16" value="128" />
+              </div>
+              <div class="kv-list" id="stageList"></div>
+              <details>
+                <summary>查看原始遥测 JSON</summary>
+                <pre id="rawLiveJson">等待测速或数据...</pre>
+              </details>
+            </div>
+          </div>
+        </section>
+
+        <!-- TRAIN VIEW -->
+        <section id="view-train" class="hidden">
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-header">
+                <h2 class="card-title">隔离式低显存训练</h2>
+                <span class="card-hint">自动释放直播显存</span>
+              </div>
+              <div class="field">
+                <label>新模型名称（字母/数字/_/-/.）</label>
+                <input id="trainModelName" type="text" placeholder="my_voice_v2" />
+              </div>
+              <div class="field">
+                <label>原始干声目录路径（WAV 文件夹）</label>
+                <input id="trainRawDir" type="text" placeholder="D:\datasets\my_voice" />
+              </div>
+              <div class="form-grid">
+                <div class="field">
+                  <label>训练轮数 (Epochs)</label>
+                  <input id="trainEpochs" type="number" value="20" min="1" max="1000" />
+                </div>
+                <div class="field">
+                  <label>目标采样率</label>
+                  <select id="trainSr">
+                    <option value="40000">40000 Hz (RVC v2)</option>
+                    <option value="48000">48000 Hz</option>
+                    <option value="32000">32000 Hz</option>
+                  </select>
+                </div>
+              </div>
+              <button class="btn btn-primary" style="width:100%;" id="startTrainBtn">切片清洗并启动隔离训练</button>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <h2 class="card-title">弹性显存规划预览</h2>
+                <span class="card-hint">预留 768 MB 系统显存</span>
+              </div>
+              <div class="kv-list" id="trainPlanList"></div>
+              <details open>
+                <summary>训练任务输出</summary>
+                <pre id="trainJson">等待启动训练...</pre>
+              </details>
+            </div>
+          </div>
+        </section>
+
+        <!-- MODELS VIEW -->
+        <section id="view-models" class="hidden">
+          <div class="card">
+            <div class="card-header">
+              <h2 class="card-title">本地语音模型库</h2>
+              <button class="btn" onclick="loadModels()">刷新</button>
+            </div>
+            <table class="table">
+              <thead>
+                <tr><th>名称</th><th>版本</th><th>采样率</th><th>路径</th><th>操作</th></tr>
+              </thead>
+              <tbody id="modelsBody">
+                <tr><td colspan="5" style="text-align:center;color:var(--text-muted);">加载中...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- DEVICES VIEW -->
+        <section id="view-devices" class="hidden">
+          <div class="card">
+            <div class="card-header">
+              <h2 class="card-title">异构设备拓扑切换</h2>
+              <span class="card-hint">dGPU / iGPU / CPU 协同</span>
+            </div>
+            <div class="pills" id="topoPills" style="margin-bottom:16px;">
+              <button class="pill active" data-topo="auto">auto</button>
+              <button class="pill" data-topo="dgpu_only">dgpu_only</button>
+              <button class="pill" data-topo="igpu_plus_dgpu">igpu_plus_dgpu</button>
+              <button class="pill" data-topo="dual_dgpu">dual_dgpu</button>
+              <button class="pill" data-topo="dual_dgpu_plus_igpu">dual_dgpu_plus_igpu</button>
+              <button class="pill" data-topo="all_hybrid">all_hybrid</button>
+            </div>
+            <div class="kv-list" id="deviceList"></div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    function winCmd(cmd) {
+      if (window.__TAURI__ && window.__TAURI__.window && typeof window.__TAURI__.window.getCurrentWindow === 'function') {
+        const w = window.__TAURI__.window.getCurrentWindow();
+        if (cmd === 'drag') return w.startDragging();
+        if (cmd === 'minimize') return w.minimize();
+        if (cmd === 'maximize') return w.toggleMaximize();
+        if (cmd === 'close') return w.close();
+      }
+      if (window.__TAURI__ && window.__TAURI__.core && typeof window.__TAURI__.core.invoke === 'function') {
+        return window.__TAURI__.core.invoke('win_cmd', { cmd });
+      }
+      if (window.ipc && typeof window.ipc.postMessage === 'function') {
+        window.ipc.postMessage(cmd);
+      }
+    }
+    if (!window.__TAURI__ && !window.ipc) {
+      const wc = document.getElementById('winControls');
+      if (wc) wc.style.display = 'none';
+    }
+
+    const VIEW_META = {
+      live: ['实时直播 Live', 'Rust 原生 DSP 管线 · 0 ms 未来帧延迟'],
+      train: ['离线训练', '独立子进程隔离 · 优先调度 PyTorch GPU'],
+      models: ['模型资产库', '本地注册表管理与快速清理'],
+      devices: ['异构设备池', '多 GPU / 核显 / CPU 算力拓扑编排'],
+    };
+
+    function toast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(el._t);
+      el._t = setTimeout(() => el.classList.remove('show'), 2200);
+    }
+
+    function switchView(v) {
+      ['live', 'train', 'models', 'devices'].forEach(k => {
+        document.getElementById('view-' + k).classList.toggle('hidden', k !== v);
+        document.querySelector(`.nav-btn[data-view="${k}"]`).classList.toggle('active', k === v);
+      });
+      document.getElementById('pageTitle').textContent = VIEW_META[v][0];
+      document.getElementById('pageSub').textContent = VIEW_META[v][1];
+      if (v === 'models') loadModels();
+      if (v === 'devices') loadDevices();
+    }
+
+    function renderKV(containerId, obj) {
+      const el = document.getElementById(containerId);
+      el.innerHTML = Object.entries(obj || {}).map(([k, v]) =>
+        `<div class="kv-item"><span class="kv-key">${k}</span><span class="kv-val">${v}</span></div>`
+      ).join('');
+    }
+
+    async function loadOverview() {
+      const [health, vp, metrics] = await Promise.all([
+        fetch('/api/health').then(r => r.json()),
+        fetch('/api/vram-profile').then(r => r.json()),
+        fetch('/api/metrics').then(r => r.json()),
+      ]);
+      const live = vp.live || {};
+      document.getElementById('verPill').textContent = 'v' + (health.version || '0.2.0');
+      document.getElementById('tierBadge').textContent = live.tier || 'cpu';
+      document.getElementById('gpuMeta').textContent = `${String(live.device || 'cpu').toUpperCase()} · ${live.vram_gb ?? 0} GB VRAM`;
+      const isTrain = health.active_mode === 'training';
+      document.getElementById('statusDot').classList.toggle('warn', isTrain);
+      document.getElementById('statusText').textContent = isTrain ? 'Training Active' : 'Live Ready';
+
+      document.getElementById('mMeanLat').textContent = `${metrics.mean_latency_ms ?? 0} ms`;
+      document.getElementById('mP95Lat').textContent = `${metrics.p95_latency_ms ?? 0} ms`;
+      document.getElementById('mBudget').textContent = `预算 ${metrics.block_budget_ms ?? 80} ms`;
+      document.getElementById('mOverruns').textContent = `Overruns: ${metrics.overruns ?? 0}`;
+      document.getElementById('mHitRate').textContent = `${((metrics.cache_hit_rate ?? 0) * 100).toFixed(1)}%`;
+      document.getElementById('mVramState').textContent = metrics.vram_state || 'resident_gpu';
+      document.getElementById('mTopo').textContent = metrics.topology || 'auto';
+      document.getElementById('mRuntime').textContent = health.runtime || 'hybrid';
+
+      renderKV('stageList', vp.stage_map || {});
+      const plan = vp.strata_train_plan || {};
+      renderKV('trainPlanList', {
+        '可用显存': `${plan.usable_vram_mb ?? 0} MB`,
+        'Micro Batch / 累积': `${plan.micro_batch_size ?? 1} × ${plan.grad_accum_steps ?? 8}`,
+        '精度': plan.precision || 'fp16',
+        '优化器卸载 RAM': plan.offload_optimizer_to_ram ? '开启' : '关闭',
+        '预计峰值显存': `${plan.estimated_peak_vram_mb ?? 0} MB`,
+      });
+    }
+
+    async function loadDevices() {
+      const data = await fetch('/api/devices').then(r => r.json());
+      document.querySelectorAll('#topoPills .pill').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.topo === data.topology);
+      });
+      const el = document.getElementById('deviceList');
+      el.innerHTML = (data.active_devices || []).map(d =>
+        `<div class="kv-item"><span class="kv-key">${d.device_id} · ${d.name}</span><span class="kv-val">${d.backend} · ${d.vram_mb} MB</span></div>`
+      ).join('');
+    }
+
+    async function loadModels() {
+      const ms = await fetch('/api/models').then(r => r.json());
+      const body = document.getElementById('modelsBody');
+      if (!ms.length) {
+        body.innerHTML = '<tr><td colspan="5" style="text-align:center;color:var(--text-muted);padding:24px;">暂无已注册模型，前往「离线训练」创建第一个音色模型。</td></tr>';
+        return;
+      }
+      body.innerHTML = ms.map(m => `
+        <tr>
+          <td>${m.name}</td>
+          <td>${m.version}</td>
+          <td>${m.sample_rate} Hz</td>
+          <td style="font-family:var(--mono);font-size:11.5px;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${m.model_path}</td>
+          <td><button class="btn btn-danger" onclick="delModel('${m.name}')">删除</button></td>
+        </tr>
+      `).join('');
+    }
+
+    async function delModel(name) {
+      await fetch('/api/models/' + encodeURIComponent(name), { method: 'DELETE' });
+      toast('已删除模型 ' + name);
+      loadModels();
+    }
+
+    document.getElementById('applyBtn').onclick = async () => {
+      const res = await fetch('/api/live/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          preset: document.getElementById('presetSelect').value,
+          pitch_shift: Number(document.getElementById('pitchShift').value),
+          vad_threshold_db: Number(document.getElementById('vadDb').value),
+          index_rate: Number(document.getElementById('indexRate').value),
+          use_confidence_gate: document.getElementById('gateToggle').checked,
+        }),
+      });
+      const data = await res.json();
+      document.getElementById('rawLiveJson').textContent = JSON.stringify(data, null, 2);
+      toast('直播参数已更新');
+      loadOverview();
+    };
+
+    document.getElementById('benchBtn').onclick = async () => {
+      const res = await fetch('/api/live/bench?blocks=50', { method: 'POST' });
+      const data = await res.json();
+      document.getElementById('rawLiveJson').textContent = JSON.stringify(data, null, 2);
+      toast(`测速完成：平均 ${data.mean_latency_ms} ms`);
+      loadOverview();
+    };
+
+    document.getElementById('resetBtn').onclick = async () => {
+      await fetch('/api/live/reset', { method: 'POST' });
+      toast('音频环形缓冲已重置');
+    };
+
+    document.getElementById('elasticRange').onchange = async (e) => {
+      const mb = Number(e.target.value);
+      document.getElementById('elasticLabel').textContent = mb + ' MB';
+      const res = await fetch('/api/live/vram-elastic', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ target_cache_mb: mb }),
+      }).then(r => r.json());
+      toast(`L1 缓存已调整为 ${res.max_hot_clusters} 槽位`);
+    };
+
+    document.querySelectorAll('#topoPills .pill').forEach(btn => {
+      btn.onclick = async () => {
+        await fetch('/api/devices/topology', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ topology: btn.dataset.topo }),
+        });
+        toast('已切换拓扑：' + btn.dataset.topo);
+        loadDevices();
+        loadOverview();
+      };
+    });
+
+    document.getElementById('startTrainBtn').onclick = async () => {
+      const res = await fetch('/api/train/start', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model_name: document.getElementById('trainModelName').value.trim(),
+          raw_audio_dir: document.getElementById('trainRawDir').value.trim(),
+          epochs: Number(document.getElementById('trainEpochs').value),
+          sample_rate: Number(document.getElementById('trainSr').value),
+        }),
+      });
+      const data = await res.json();
+      document.getElementById('trainJson').textContent = JSON.stringify(data, null, 2);
+      toast(res.ok ? '离线训练已启动' : (data.detail || '启动失败'));
+      loadOverview();
+    };
+
+    async function loadAudioDevices() {
+      try {
+        const [devs, st] = await Promise.all([
+          fetch('/api/audio/devices').then(r => r.json()),
+          fetch('/api/audio/status').then(r => r.json()),
+        ]);
+        const inSel = document.getElementById('audioInSelect');
+        const outSel = document.getElementById('audioOutSelect');
+        inSel.innerHTML = (devs.inputs || []).map(d =>
+          `<option value="${d.id}" ${d.is_default ? 'selected' : ''}>${d.name}${d.is_default ? ' (默认)' : ''}</option>`
+        ).join('') || '<option value="">未检测到麦克风</option>';
+        outSel.innerHTML = (devs.outputs || []).map(d =>
+          `<option value="${d.id}" ${d.is_virtual ? 'selected' : (d.is_default ? 'selected' : '')}>${d.is_virtual ? '[虚拟声卡] ' : ''}${d.name}${d.is_default ? ' (默认)' : ''}</option>`
+        ).join('') || '<option value="">未检测到输出设备</option>';
+        document.getElementById('audioStatusHint').textContent = st.running ? '直通运行中' : '未启动';
+        document.getElementById('installDriverBtn').classList.toggle('hidden', !!devs.virtual_cable_detected);
+        document.getElementById('virtualCableHint').textContent = devs.virtual_cable_detected
+          ? '已检测到虚拟声卡，OBS / Discord / QQ 可直接选用对应虚拟麦克风。'
+          : '未检测到虚拟声卡驱动，点击右侧按钮一键安装内置 VB-Cable 驱动。';
+      } catch (e) {}
+    }
+
+    async function installDriver() {
+      const res = await fetch('/api/audio/install-driver', { method: 'POST' });
+      const data = await res.json();
+      toast(res.ok ? '已拉起内置虚拟声卡驱动安装程序，安装后点「刷新设备」' : (data.detail || '启动失败'));
+    }
+
+    async function openCablePanel() {
+      const res = await fetch('/api/audio/control-panel', { method: 'POST' });
+      const data = await res.json();
+      toast(res.ok ? '已打开 VB-Cable 底层控制面板' : (data.detail || '未找到控制面板'));
+    }
+
+    async function saveAudioCfg() {
+      const mode = document.getElementById('audioChMode').value;
+      await fetch('/api/audio/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sample_rate: 48000,
+          buffer_ms: Number(document.getElementById('audioBufMs').value),
+          input_gain_db: Number(document.getElementById('inGainRange').value),
+          output_gain_db: Number(document.getElementById('outGainRange').value),
+          stereo_mirror: mode === 'stereo',
+          muted: mode === 'mute',
+        }),
+      });
+      toast('虚拟声卡参数已实时生效');
+    }
+
+    document.getElementById('audioStartBtn').onclick = async () => {
+      const inVal = document.getElementById('audioInSelect').value;
+      const outVal = document.getElementById('audioOutSelect').value;
+      const res = await fetch('/api/audio/start', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          input_id: inVal !== '' ? Number(inVal) : null,
+          output_id: outVal !== '' ? Number(outVal) : null,
+        }),
+      });
+      const data = await res.json();
+      toast(res.ok ? '已启动实时音频直通' : (data.detail || '启动失败'));
+      loadAudioDevices();
+    };
+
+    document.getElementById('audioStopBtn').onclick = async () => {
+      await fetch('/api/audio/stop', { method: 'POST' });
+      toast('已停止音频直通');
+      loadAudioDevices();
+    };
+
+    loadOverview();
+    loadAudioDevices();
+  </script>
+</body>
+</html>
