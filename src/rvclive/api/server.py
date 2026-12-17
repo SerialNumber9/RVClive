@@ -13,14 +13,14 @@ from fastapi.responses import HTMLResponse, JSONResponse
 import numpy as np
 from pydantic import BaseModel, Field, field_validator
 
-from rvc_workbench import __version__
-from rvc_workbench.security import is_allowed_host, is_allowed_origin, validate_model_name
-from rvc_workbench.core.vram_scheduler import LiveVRAMScheduler, detect_live_vram_profile
-from rvc_workbench.engines.base import LIVE_PRESETS, LiveStreamConfig
-from rvc_workbench.engines.rvc_live_engine import RVCLiveEngine
-from rvc_workbench.storage.registry import ModelRecord, ModelRegistry
-from rvc_workbench.training.dataset_prep import DatasetPreparer
-from rvc_workbench.training.trainer import OfflineTrainer, TrainConfig
+from rvclive import __version__
+from rvclive.security import is_allowed_host, is_allowed_origin, validate_model_name
+from rvclive.core.vram_scheduler import LiveVRAMScheduler, detect_live_vram_profile
+from rvclive.engines.base import LIVE_PRESETS, LiveStreamConfig
+from rvclive.engines.rvc_live_engine import RVCLiveEngine
+from rvclive.storage.registry import ModelRecord, ModelRegistry
+from rvclive.training.dataset_prep import DatasetPreparer
+from rvclive.training.trainer import OfflineTrainer, TrainConfig
 
 
 MAX_WS_FRAME_BYTES = 1 << 20  # 1 MiB per audio block (~16 s @16 kHz float32)
@@ -84,7 +84,7 @@ class ModelCreatePayload(BaseModel):
 
 
 def create_app(
-    workspace_dir: str | Path = ".workbench_live",
+    workspace_dir: str | Path = ".rvclive_live",
     allowed_hosts: set[str] | frozenset[str] = frozenset(),
 ) -> FastAPI:
     ws = Path(workspace_dir).resolve()
@@ -99,9 +99,9 @@ def create_app(
     )
     trainer = OfflineTrainer(workspace_dir=ws, scheduler=scheduler)
 
-    app = FastAPI(title="RVC-Workbench (Multi-Device Live + Strata Training)", version=__version__)
+    app = FastAPI(title="RVClive (Multi-Device Live + Strata Training)", version=__version__)
     if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
-        web_index = Path(sys._MEIPASS) / "rvc_workbench" / "web" / "index.html"
+        web_index = Path(sys._MEIPASS) / "rvclive" / "web" / "index.html"
     else:
         web_index = Path(__file__).resolve().parent.parent / "web" / "index.html"
 
@@ -120,7 +120,7 @@ def create_app(
     def index() -> HTMLResponse:
         if web_index.exists():
             return HTMLResponse(web_index.read_text(encoding="utf-8"))
-        return HTMLResponse("<h1>RVC-Workbench API Running</h1>")
+        return HTMLResponse("<h1>RVClive API Running</h1>")
 
     @app.get("/api/health")
     def health() -> dict[str, Any]:

@@ -7,24 +7,24 @@ from typing import Any
 import numpy as np
 from scipy.signal import butter, lfilter, lfilter_zi
 
-from rvc_workbench.core.confidence_gate import CausalConfidenceGate, ConfidenceGateConfig, estimate_frame_snr_db
-from rvc_workbench.core.device_pool import (
+from rvclive.core.confidence_gate import CausalConfidenceGate, ConfidenceGateConfig, estimate_frame_snr_db
+from rvclive.core.device_pool import (
     ComputeDevice,
     HeterogeneousChunkScheduler,
     build_topology,
     detect_compute_devices,
 )
-from rvc_workbench.core.hetero_pipeline import CausalFeatureCache, HeterogeneousExecutor
-from rvc_workbench.core.ring_buffer import AudioRingBuffer
-from rvc_workbench.core.sola import SOLAMixer
-from rvc_workbench.core.strata_live import (
+from rvclive.core.hetero_pipeline import CausalFeatureCache, HeterogeneousExecutor
+from rvclive.core.ring_buffer import AudioRingBuffer
+from rvclive.core.sola import SOLAMixer
+from rvclive.core.strata_live import (
     HotPhonemeCache,
     IdleUnloadMonitor,
     compute_live_budget,
 )
-from rvc_workbench.core.vad_gate import VADConfig, VADGate
-from rvc_workbench.core.vram_scheduler import LiveVRAMScheduler
-from rvc_workbench.engines.base import LiveFrameResult, LiveStreamConfig
+from rvclive.core.vad_gate import VADConfig, VADGate
+from rvclive.core.vram_scheduler import LiveVRAMScheduler
+from rvclive.engines.base import LiveFrameResult, LiveStreamConfig
 
 
 class RVCLiveEngine:

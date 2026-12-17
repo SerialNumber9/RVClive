@@ -3,6 +3,20 @@
 version = 4
 
 [[package]]
+name = "RVClive"
+version = "0.3.0"
+dependencies = [
+ "axum",
+ "cpal",
+ "hound",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tokio",
+]
+
+[[package]]
 name = "adler2"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2714,20 +2728,6 @@ name = "rustversion"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
-
-[[package]]
-name = "rvc-workbench-desktop"
-version = "0.1.0-alpha.1"
-dependencies = [
- "axum",
- "cpal",
- "hound",
- "serde",
- "serde_json",
- "tauri",
- "tauri-build",
- "tokio",
-]
 
 [[package]]
 name = "ryu"

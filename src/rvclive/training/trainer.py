@@ -10,10 +10,10 @@ import subprocess
 import sys
 from typing import IO, Any
 
-import rvc_workbench
-from rvc_workbench.core.vram_scheduler import LiveVRAMScheduler
-from rvc_workbench.security import validate_model_name
-from rvc_workbench.training.strata_memory import StrataTrainPlan, StrataVRAMPlanner
+import rvclive
+from rvclive.core.vram_scheduler import LiveVRAMScheduler
+from rvclive.security import validate_model_name
+from rvclive.training.strata_memory import StrataTrainPlan, StrataVRAMPlanner
 
 
 @dataclass
@@ -75,7 +75,7 @@ class OfflineTrainer:
         if getattr(sys, "frozen", False):
             worker_entry = [sys.executable, "--internal-worker"]
         else:
-            worker_entry = [sys.executable, "-m", "rvc_workbench.training.worker"]
+            worker_entry = [sys.executable, "-m", "rvclive.training.worker"]
         cmd = [
             *worker_entry,
             "--model-name",
@@ -96,9 +96,9 @@ class OfflineTrainer:
             str(config.sample_rate),
         ]
         self._active_model = config.model_name
-        # Ensure the worker can import rvc_workbench even when not pip-installed.
+        # Ensure the worker can import rvclive even when not pip-installed.
         env = os.environ.copy()
-        pkg_root = str(Path(rvc_workbench.__file__).resolve().parent.parent)
+        pkg_root = str(Path(rvclive.__file__).resolve().parent.parent)
         env["PYTHONPATH"] = os.pathsep.join(p for p in (pkg_root, env.get("PYTHONPATH", "")) if p)
         # Redirect output to a log file: undrained PIPEs can deadlock the worker.
         if self._log_handle is not None:

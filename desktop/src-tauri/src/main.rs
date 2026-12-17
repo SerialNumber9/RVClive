@@ -46,7 +46,7 @@ fn main() {
     let workspace = std::env::var_os("LOCALAPPDATA")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("."))
-        .join("RVC-Workbench");
+        .join("RVClive");
 
     let (tx, rx) = std::sync::mpsc::channel::<u16>();
     std::thread::spawn(move || {

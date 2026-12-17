@@ -12,8 +12,8 @@ target/
 *.egg-info/
 
 # Local runtime data & privacy / secrets
-.workbench_data/
-.workbench_live/
+.rvclive_data/
+.rvclive_live/
 *.log
 *.db
 *.sqlite
@@ -46,3 +46,5 @@ desktop/src-tauri/resources/drivers/
 Thumbs.db
 .vscode/
 .idea/
+
+RVClive.exe

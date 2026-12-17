@@ -15,7 +15,7 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 
 #[derive(Parser)]
-#[command(name = "rvc-workbench", version, about = "Standalone Rust RVC Live & Strata Low-VRAM Workbench")]
+#[command(name = "rvclive", version, about = "Standalone Rust RVC Live & Strata Low-VRAM Workbench")]
 struct Cli {
     #[command(subcommand)]
     command: Option<Commands>,
@@ -29,7 +29,7 @@ enum Commands {
         host: String,
         #[arg(long, default_value_t = 8765)]
         port: u16,
-        #[arg(long, default_value = ".workbench_live")]
+        #[arg(long, default_value = ".rvclive_live")]
         workspace: PathBuf,
         #[arg(long = "allow-host")]
         allow_hosts: Vec<String>,
@@ -58,7 +58,7 @@ enum Commands {
         epochs: usize,
         #[arg(long, default_value_t = 768.0)]
         reserve_mb: f32,
-        #[arg(long, default_value = ".workbench_live")]
+        #[arg(long, default_value = ".rvclive_live")]
         workspace: PathBuf,
     },
     /// Internal isolated training worker (invoked by OfflineTrainer)
@@ -89,7 +89,7 @@ async fn main() {
     let cmd = cli.command.unwrap_or(Commands::Serve {
         host: "127.0.0.1".into(),
         port: 8765,
-        workspace: PathBuf::from(".workbench_live"),
+        workspace: PathBuf::from(".rvclive_live"),
         allow_hosts: Vec::new(),
         no_browser: false,
     });
@@ -106,7 +106,7 @@ async fn main() {
                 eprintln!("WARNING: binding to {host} exposes an unauthenticated control API.");
             }
             let url = format!("http://{host}:{port}");
-            println!("RVC-Workbench (Rust Standalone) listening on {url}");
+            println!("RVClive (Rust Standalone) listening on {url}");
             if !no_browser {
                 let open_url = url.clone();
                 tokio::spawn(async move {

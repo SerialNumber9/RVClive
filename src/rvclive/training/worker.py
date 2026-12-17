@@ -8,9 +8,9 @@ from pathlib import Path
 import time
 import numpy as np
 
-from rvc_workbench.security import validate_model_name
-from rvc_workbench.storage.registry import ModelRecord, ModelRegistry
-from rvc_workbench.training.strata_memory import PinnedDatasetArena, StrataVRAMPlanner
+from rvclive.security import validate_model_name
+from rvclive.storage.registry import ModelRecord, ModelRegistry
+from rvclive.training.strata_memory import PinnedDatasetArena, StrataVRAMPlanner
 
 
 def run_training_worker(

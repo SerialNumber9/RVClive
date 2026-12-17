@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>RVC-Workbench</title>
+  <title>RVClive</title>
   <style>
     :root {
       --bg: #ffffff;
@@ -253,9 +253,9 @@
       <div class="brand" data-tauri-drag-region onmousedown="if(event.button===0)winCmd('drag')" ondblclick="winCmd('maximize')">
         <div class="brand-left">
           <div class="brand-dot">R</div>
-          <span>RVC-Workbench</span>
+          <span>RVClive</span>
         </div>
-        <span class="ver-pill" id="verPill">v0.1.0-alpha.1</span>
+        <span class="ver-pill" id="verPill">v0.3.0</span>
       </div>
 
       <nav class="nav">
@@ -282,7 +282,17 @@
         </button>
       </nav>
 
-      <div class="sidebar-footer">
+      <div class="sidebar-footer" style="margin-bottom:8px;margin-top:auto;">
+        <div class="status-row" style="margin-bottom:2px;">
+          <span style="font-size:11px;font-weight:600;color:var(--text-secondary);">计算单元负载</span>
+          <span class="hw-meta" style="font-size:10px;">实时</span>
+        </div>
+        <div id="sidebarLoadList" style="display:flex;flex-direction:column;gap:6px;">
+          <div class="hw-meta">采样中...</div>
+        </div>
+      </div>
+
+      <div class="sidebar-footer" style="margin-top:0;">
         <div class="status-row">
           <span class="status-pill"><span class="dot" id="statusDot"></span><span id="statusText">Live Ready</span></span>
           <span class="hw-meta" id="tierBadge">--</span>
@@ -295,11 +305,11 @@
       <header class="topbar">
         <div class="topbar-title" data-tauri-drag-region style="flex:1;height:100%;display:flex;align-items:center;" onmousedown="if(event.button===0)winCmd('drag')" ondblclick="winCmd('maximize')">
           <h1 id="pageTitle" data-tauri-drag-region>实时直播 Live</h1>
-          <span id="pageSub" data-tauri-drag-region>Rust 原生 DSP 管线 · 0 ms 未来帧延迟</span>
+          <span id="pageSub" data-tauri-drag-region>WASAPI · ContentVec · FCPE · SOLA</span>
         </div>
         <div class="topbar-actions">
           <button class="btn" id="resetBtn">重置缓冲</button>
-          <button class="btn btn-primary" id="benchBtn">测速</button>
+          <button class="btn btn-primary" id="benchBtn">实时统计</button>
           <div class="win-controls" id="winControls">
             <button class="win-btn" title="最小化" onclick="event.stopPropagation();winCmd('minimize')">&#x2013;</button>
             <button class="win-btn" title="最大化 / 还原" onclick="event.stopPropagation();winCmd('maximize')">&#x25A1;</button>
@@ -323,7 +333,7 @@
               <div class="metric-sub" id="mOverruns">Overruns: 0</div>
             </div>
             <div class="metric-card">
-              <div class="metric-label">L1 热音素命中率</div>
+              <div class="metric-label">丢块 / 欠载</div>
               <div class="metric-value" id="mHitRate">--%</div>
               <div class="metric-sub" id="mVramState">resident_gpu</div>
             </div>
@@ -338,14 +348,20 @@
             <div class="card">
               <div class="card-header">
                 <h2 class="card-title">流式声学参数</h2>
-                <span class="card-hint">实时热更新，无需重启</span>
+                <span class="card-hint">重新启动变声后生效</span>
+              </div>
+              <div class="field">
+                <label>当前变声模型</label>
+                <select id="liveModelSelect" onchange="hotSwitchModel(this.value)">
+                  <option value="">未选择模型（请先在模型资产库导入）</option>
+                </select>
               </div>
               <div class="form-grid">
                 <div class="field">
                   <label>直播预设</label>
                   <select id="presetSelect">
                     <option value="live_balanced">直播均衡（80 ms 切片）</option>
-                    <option value="live_fast_talk">语速偏快 / 含糊保护</option>
+
                     <option value="live_ultra_low">极限低延迟（60 ms 切片）</option>
                   </select>
                 </div>
@@ -354,16 +370,16 @@
                   <input id="pitchShift" type="number" value="0" min="-24" max="24" />
                 </div>
                 <div class="field">
-                  <label>VAD 静音门限 (dB)</label>
-                  <input id="vadDb" type="number" value="-42" min="-120" max="0" />
+                  <label>弱音保护门限 (dB)</label>
+                  <input id="vadDb" type="number" value="-78" min="-120" max="0" />
                 </div>
                 <div class="field">
                   <label>基准检索率 index_rate</label>
-                  <input id="indexRate" type="number" value="0.55" step="0.05" min="0" max="1" />
+                  <input id="indexRate" type="number" value="0.22" step="0.01" min="0" max="1" />
                 </div>
               </div>
               <label class="toggle-row">
-                <span>启用因果置信度门控（0 ms 前瞻，防吞音电音）</span>
+                <span>弱音保护（减弱低电平背景噪声）</span>
                 <input id="gateToggle" type="checkbox" checked />
               </label>
               <button class="btn btn-primary" style="width:100%;" id="applyBtn">应用直播参数</button>
@@ -402,17 +418,26 @@
               </div>
               <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;">
                 <div id="virtualCableHint" style="font-size:11.5px;color:var(--text-muted);"></div>
-                <button class="btn hidden" id="installDriverBtn" style="flex-shrink:0;" onclick="installDriver()">安装虚拟声卡驱动</button>
+                <button class="btn hidden" id="installDriverBtn" style="flex-shrink:0;" onclick="installDriver()">驱动说明</button>
               </div>
-              <div style="display:flex;gap:8px;margin-bottom:14px;">
+              <div style="display:flex;gap:8px;margin-bottom:10px;">
                 <button class="btn btn-primary" id="audioToggleBtn" style="flex:1;white-space:nowrap;">启动变声直通</button>
                 <button class="btn" onclick="loadAudioDevices()" style="white-space:nowrap;">刷新</button>
                 <button class="btn" onclick="openCablePanel()" style="white-space:nowrap;">驱动面板</button>
               </div>
+              <div id="startProgWrap" class="hidden" style="margin-bottom:12px;">
+                <div style="display:flex;justify-content:space-between;font-size:11.5px;color:var(--text-muted);margin-bottom:4px;">
+                  <span id="startProgText">正在自检环境...</span>
+                  <span id="startProgPct">0%</span>
+                </div>
+                <div style="height:6px;background:var(--border);border-radius:999px;overflow:hidden;">
+                  <div id="startProgBar" style="height:100%;width:0%;background:#111827;transition:width 0.25s ease;"></div>
+                </div>
+              </div>
               <div class="form-grid">
                 <div class="field">
-                  <label>输入增益 (<span id="inGainVal">0</span> dB)</label>
-                  <input id="inGainRange" type="range" min="-24" max="24" step="1" value="0" onchange="saveAudioCfg()" oninput="document.getElementById('inGainVal').textContent=this.value" />
+                  <label>输入增益 (<span id="inGainVal">-18</span> dB)</label>
+                  <input id="inGainRange" type="range" min="-24" max="24" step="1" value="-18" onchange="saveAudioCfg()" oninput="document.getElementById('inGainVal').textContent=this.value" />
                 </div>
                 <div class="field">
                   <label>输出增益 (<span id="outGainVal">0</span> dB)</label>
@@ -441,6 +466,21 @@
 
           <div class="card" style="margin-top:16px;">
             <div class="card-header">
+              <h2 class="card-title">RVC 推理环境依赖自检（启动前强制检查）</h2>
+              <span class="status-pill" style="font-size:12px;padding:3px 9px;border-radius:999px;border:1px solid var(--border);background:var(--input);">
+                <span class="dev-dot" id="envReadyDot"></span>
+                <span id="envReadyText">检测中...</span>
+              </span>
+            </div>
+            <div class="kv-list" id="envCheckList" style="margin-bottom:14px;"></div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button class="btn btn-primary" onclick="loadEnvCheck()">重新自检</button>
+              <span>首次使用请运行安装目录的 setup-runtime.ps1，预载 ContentVec。</span>
+            </div>
+          </div>
+
+          <div class="card" style="margin-top:16px;">
+            <div class="card-header">
               <h2 class="card-title">弹性显存 &amp; 阶段映射</h2>
               <span class="card-hint" id="elasticLabel">128 MB</span>
             </div>
@@ -451,7 +491,7 @@
             <div class="kv-list" id="stageList"></div>
             <details>
               <summary>查看原始遥测 JSON</summary>
-              <pre id="rawLiveJson">等待测速或数据...</pre>
+              <pre id="rawLiveJson">等待实时数据...</pre>
             </details>
           </div>
         </section>
@@ -505,6 +545,50 @@
 
         <!-- MODELS VIEW -->
         <section id="view-models" class="hidden">
+          <div class="card" style="margin-bottom:16px;">
+            <div class="card-header">
+              <h2 class="card-title">一键导入开源 RVC 模型（.pth / .index）</h2>
+              <span class="card-hint" id="activeModelHint">当前未启用模型</span>
+            </div>
+            <div class="form-grid">
+              <div class="field">
+                <label>模型名称（字母/数字/_/-/.）</label>
+                <input id="impName" type="text" placeholder="选择 .pth 后自动填充" />
+              </div>
+              <div class="field">
+                <label>版本与采样率</label>
+                <div style="display:flex;gap:8px;">
+                  <select id="impVer" style="width:90px;">
+                    <option value="v2" selected>RVC v2</option>
+
+                  </select>
+                  <select id="impSr" style="flex:1;">
+                    <option value="40000" selected>40000 Hz</option>
+                    <option value="48000">48000 Hz</option>
+                    <option value="32000">32000 Hz</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+            <div class="form-grid">
+              <div class="field">
+                <label>模型权重文件 (.pth)</label>
+                <div style="display:flex;gap:6px;">
+                  <input id="impPth" type="text" placeholder="选择开源 .pth 权重文件" />
+                  <button class="btn" style="white-space:nowrap;" onclick="browseModelFile('pth')">浏览</button>
+                </div>
+              </div>
+              <div class="field">
+                <label>检索索引文件 (.index，可选)</label>
+                <div style="display:flex;gap:6px;">
+                  <input id="impIdx" type="text" placeholder="可选 .index 特征索引" />
+                  <button class="btn" style="white-space:nowrap;" onclick="browseModelFile('index')">浏览</button>
+                </div>
+              </div>
+            </div>
+            <button class="btn btn-primary" style="width:100%;" onclick="importAndActivateModel()">一键导入并启用模型</button>
+          </div>
+
           <div class="card">
             <div class="card-header">
               <h2 class="card-title">本地语音模型库</h2>
@@ -547,7 +631,7 @@
                 <span class="card-hint">3 步开启实时变声</span>
               </div>
               <div class="kv-list">
-                <div class="kv-item"><span class="kv-key"><strong>第 1 步 · 安装虚拟声卡</strong></span><span class="kv-val">若未检测到虚拟声卡，在「实时直播」页点「安装虚拟声卡驱动」后点「刷新」</span></div>
+                <div class="kv-item"><span class="kv-key"><strong>第 1 步 · 安装虚拟声卡</strong></span><span class="kv-val">若未检测到虚拟声卡，在「实时直播」页点「驱动说明」后点「刷新」</span></div>
                 <div class="kv-item"><span class="kv-key"><strong>第 2 步 · 选择路由并启动</strong></span><span class="kv-val">选物理麦克风 → 选 [虚拟声卡] CABLE Input → 可勾选「开启耳机返听」→ 点击「启动变声直通」</span></div>
                 <div class="kv-item"><span class="kv-key"><strong>第 3 步 · 接入第三方软件</strong></span><span class="kv-val">在 OBS / Discord / QQ / 微信 的麦克风设置中选择 CABLE Output 即可</span></div>
                 <div class="kv-item"><span class="kv-key"><strong>离线训练流程</strong></span><span class="kv-val">切到「离线训练」填写模型名与干声 WAV 文件夹路径，自动释放直播显存并隔离子进程训练</span></div>
@@ -566,10 +650,10 @@
                 <tbody>
                   <tr><td>直播预设</td><td>一键配置切片时长、上下文窗口与 SOLA 拼接参数</td><td>日常选「直播均衡 (80ms)」，追求极限延迟选「60ms」</td></tr>
                   <tr><td>升降调 (半音)</td><td>调整目标声线音高（±12 为一个八度）</td><td>男变女 +12，女变男 -12，同性别微调 -2 ~ +2</td></tr>
-                  <tr><td>VAD 静音门限 (dB)</td><td>低于门限的静音/键盘声直接旁路，避免 GPU 空转和杂音</td><td>安静环境 -42 dB，环境较吵调高至 -35 dB</td></tr>
-                  <tr><td>index_rate</td><td>FAISS 特征检索权重；越高越像目标音色，越低越清晰自然</td><td>0.30 ~ 0.55（语速快建议 0.30）</td></tr>
-                  <tr><td>因果置信度门控</td><td>0 ms 前瞻延迟，根据信噪比动态压低模糊帧检索权重防电音</td><td>建议保持开启</td></tr>
-                  <tr><td>输入 / 输出增益</td><td>实时调节麦克风采集音量与虚拟声卡输出音量（免重启生效）</td><td>默认 0 dB，声音偏小可调 +3 ~ +6 dB</td></tr>
+                  <tr><td>弱音保护门限 (dB)</td><td>低于门限的静音/键盘声直接旁路，避免 GPU 空转和杂音</td><td>安静环境 -42 dB，环境较吵调高至 -35 dB</td></tr>
+                  <tr><td>index_rate</td><td>FAISS 特征检索权重；越高越像目标音色，越低越清晰自然</td><td>默认 0.22，可按音色微调</td></tr>
+                  <tr><td>弱音保护</td><td>降低停顿期间的背景噪声</td><td>建议保持开启</td></tr>
+                  <tr><td>输入 / 输出增益</td><td>实时调节麦克风采集音量与虚拟声卡输出音量（免重启生效）</td><td>输入默认 -18 dB，按麦克风音量微调</td></tr>
                   <tr><td>虚拟声卡缓冲 (ms)</td><td>输出端抖动缓冲；越小延迟越低，越大越抗卡顿爆音</td><td>40 ms（爆音时调至 80 ms）</td></tr>
                   <tr><td>耳机返听开关</td><td>在输出到虚拟麦克风的同时，同步监听自己的变声效果</td><td>调音时开启，正常直播可随时关闭</td></tr>
                   <tr><td>L1 热音素缓存</td><td>弹性显存上限（思路来自 Strata），缓存高频音素减少检索耗时</td><td>8 GB 显存建议 128 MB</td></tr>
@@ -588,7 +672,7 @@
                   <span class="card-hint">AGPL-3.0 开源软件</span>
                 </div>
                 <div class="kv-list" style="margin-bottom:14px;">
-                  <div class="kv-item"><span class="kv-key">当前版本</span><span class="kv-val" id="setVer">v0.1.0-alpha.1</span></div>
+                  <div class="kv-item"><span class="kv-key">当前版本</span><span class="kv-val" id="setVer">v0.3.0</span></div>
                   <div class="kv-item"><span class="kv-key">工作区目录</span><span class="kv-val" id="setWs" style="max-width:240px;overflow:hidden;text-overflow:ellipsis;">--</span></div>
                   <div class="kv-item"><span class="kv-key">更新状态</span><span class="kv-val" id="updateStatus">未检查</span></div>
                 </div>
@@ -637,7 +721,7 @@
     }
 
     const VIEW_META = {
-      live: ['实时直播 Live', 'Rust 原生 DSP 管线 · 0 ms 未来帧延迟'],
+      live: ['实时直播 Live', 'WASAPI · ContentVec · FCPE · SOLA'],
       train: ['离线训练', '独立子进程隔离 · 优先调度 PyTorch GPU'],
       models: ['模型资产库', '本地注册表管理与快速清理'],
       devices: ['异构设备池', '多 GPU / 核显 / CPU 算力拓扑编排'],
@@ -669,7 +753,30 @@
       document.getElementById('about-settings').classList.toggle('hidden', tab !== 'settings');
       document.getElementById('subGuideBtn').classList.toggle('active', tab === 'guide');
       document.getElementById('subSettingsBtn').classList.toggle('active', tab === 'settings');
-      if (tab === 'settings') loadAppLogs();
+      if (tab === 'settings') {
+        loadAppLogs();
+        loadEnvCheck();
+      }
+    }
+
+    async function loadEnvCheck() {
+      document.getElementById('envReadyText').textContent = '检测中...';
+      try {
+        const d = await fetch('/api/env/check').then(r => r.json());
+        const dot = document.getElementById('envReadyDot');
+        dot.style.background = d.ready ? '#10b981' : '#ef4444';
+        dot.style.boxShadow = d.ready ? '0 0 8px rgba(16,185,129,0.75)' : '0 0 8px rgba(239,68,68,0.6)';
+        document.getElementById('envReadyText').textContent = d.ready ? '全部就绪' : '环境不全（禁止启动）';
+        document.getElementById('envCheckList').innerHTML = (d.items || []).map(i => `
+          <div class="kv-item">
+            <span class="kv-key" style="display:flex;align-items:center;gap:8px;">
+              <span class="dev-dot" style="background:${i.ok ? '#10b981' : '#ef4444'};"></span>
+              <span>${i.label}</span>
+            </span>
+            <span class="kv-val" style="color:${i.ok ? 'var(--text)' : '#dc2626'};">${i.detail}</span>
+          </div>
+        `).join('');
+      } catch (e) {}
     }
 
     async function loadAppLogs() {
@@ -705,12 +812,12 @@
       await fetch('/api/live/config', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ preset: 'live_balanced', pitch_shift: 0, vad_threshold_db: -42, index_rate: 0.55, use_confidence_gate: true }),
+        body: JSON.stringify({ preset: 'live_balanced', pitch_shift: 0, vad_threshold_db: -78, index_rate: 0.22, use_confidence_gate: true }),
       });
       await fetch('/api/audio/config', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sample_rate: 48000, buffer_ms: 40, input_gain_db: 0, output_gain_db: 0, stereo_mirror: true, muted: false, monitor_enabled: false }),
+        body: JSON.stringify({ sample_rate: 48000, buffer_ms: 40, input_gain_db: -18, output_gain_db: 0, stereo_mirror: true, muted: false, monitor_enabled: false }),
       });
       toast('已恢复全部默认参数');
       loadOverview();
@@ -731,18 +838,18 @@
         fetch('/api/metrics').then(r => r.json()),
       ]);
       const live = vp.live || {};
-      document.getElementById('verPill').textContent = 'v' + (health.version || '0.2.0');
+      document.getElementById('verPill').textContent = 'v' + (health.version || '0.3.0');
       document.getElementById('tierBadge').textContent = live.tier || 'cpu';
       document.getElementById('gpuMeta').textContent = `${String(live.device || 'cpu').toUpperCase()} · ${live.vram_gb ?? 0} GB VRAM`;
       const isTrain = health.active_mode === 'training';
       document.getElementById('statusDot').classList.toggle('warn', isTrain);
       document.getElementById('statusText').textContent = isTrain ? 'Training Active' : 'Live Ready';
 
-      document.getElementById('mMeanLat').textContent = `${metrics.mean_latency_ms ?? 0} ms`;
-      document.getElementById('mP95Lat').textContent = `${metrics.p95_latency_ms ?? 0} ms`;
-      document.getElementById('mBudget').textContent = `预算 ${metrics.block_budget_ms ?? 80} ms`;
+      document.getElementById('mMeanLat').textContent = `${Number(metrics.mean_latency_ms || 0).toFixed(1)} ms`;
+      document.getElementById('mP95Lat').textContent = `${Number(metrics.p95_latency_ms || 0).toFixed(1)} ms`;
+      document.getElementById('mBudget').textContent = `预算 ${metrics.block_budget_ms || 80} ms`;
       document.getElementById('mOverruns').textContent = `Overruns: ${metrics.overruns ?? 0}`;
-      document.getElementById('mHitRate').textContent = `${((metrics.cache_hit_rate ?? 0) * 100).toFixed(1)}%`;
+      document.getElementById('mHitRate').textContent = `${metrics.dropped ?? 0} / ${metrics.underruns ?? 0}`;
       document.getElementById('mVramState').textContent = metrics.vram_state || 'resident_gpu';
       document.getElementById('mTopo').textContent = metrics.topology || 'auto';
       document.getElementById('mRuntime').textContent = health.runtime || 'hybrid';
@@ -792,22 +899,123 @@
       loadOverview();
     }
 
+    function safeText(value) {
+      const span=document.createElement('span');
+      span.textContent=value;
+      return span.innerHTML;
+    }
     async function loadModels() {
-      const ms = await fetch('/api/models').then(r => r.json());
+      const [ms, active] = await Promise.all([
+        fetch('/api/models').then(r => r.json()),
+        fetch('/api/models/active').then(r => r.json()),
+      ]);
+      const activeName = active.active ? active.name : null;
+      if (window.loadedModel !== activeName) {
+        window.loadedModel = activeName;
+        document.getElementById('pitchShift').value = ms.find(m => m.name === activeName)?.recommended_pitch || 0;
+      }
+      document.getElementById('activeModelHint').textContent = activeName
+        ? `当前启用：${activeName} (${active.backend || 'ready'})`
+        : '当前未启用模型';
+      const liveSel = document.getElementById('liveModelSelect');
+      if (liveSel) {
+        liveSel.innerHTML = (ms.length
+          ? '<option value="">-- 选择要启用的模型 --</option>' + ms.map(m =>
+              `<option value="${m.name}" ${m.name === activeName ? 'selected' : ''}>${m.name} (${safeText(m.version)} · ${m.sample_rate} Hz)</option>`
+            ).join('')
+          : '<option value="">暂无模型（前往「模型资产库」一键导入）</option>');
+      }
       const body = document.getElementById('modelsBody');
       if (!ms.length) {
-        body.innerHTML = '<tr><td colspan="5" style="text-align:center;color:var(--text-muted);padding:24px;">暂无已注册模型，前往「离线训练」创建第一个音色模型。</td></tr>';
+        body.innerHTML = '<tr><td colspan="5" style="text-align:center;color:var(--text-muted);padding:24px;">暂无已注册模型，可在上方一键导入开源 .pth 模型或前往「离线训练」。</td></tr>';
         return;
       }
-      body.innerHTML = ms.map(m => `
+      body.innerHTML = ms.map(m => {
+        const isAct = m.name === activeName;
+        return `
         <tr>
-          <td>${m.name}</td>
-          <td>${m.version}</td>
+          <td>${m.name} ${isAct ? '<span style="color:#10b981;font-size:11px;margin-left:4px;">● 启用中</span>' : ''}</td>
+          <td>${safeText(m.version)}</td>
           <td>${m.sample_rate} Hz</td>
-          <td style="font-family:var(--mono);font-size:11.5px;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${m.model_path}</td>
-          <td><button class="btn btn-danger" onclick="delModel('${m.name}')">删除</button></td>
+          <td style="font-family:var(--mono);font-size:11.5px;max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${safeText(m.model_path)}</td>
+          <td style="display:flex;gap:6px;">
+            <button class="btn ${isAct ? '' : 'btn-primary'}" onclick="activateModel('${m.name}')">${isAct ? '重载' : '启用'}</button>
+            <button class="btn btn-danger" onclick="delModel('${m.name}')">删除</button>
+          </td>
         </tr>
-      `).join('');
+      `;
+      }).join('');
+    }
+
+    async function browseModelFile(kind) {
+      const res = await fetch('/api/models/browse', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ kind }),
+      }).then(r => r.json());
+      if (!res.path) return;
+      if (kind === 'pth') {
+        document.getElementById('impPth').value = res.path;
+        if (!document.getElementById('impName').value && res.suggested_name) {
+          document.getElementById('impName').value = res.suggested_name;
+        }
+        if (res.paired_path) {
+          document.getElementById('impIdx').value = res.paired_path;
+          toast('已自动配对同目录 .index 索引文件');
+        }
+      } else {
+        document.getElementById('impIdx').value = res.path;
+        if (res.paired_path) {
+          document.getElementById('impPth').value = res.paired_path;
+          if (!document.getElementById('impName').value && res.suggested_name) {
+            document.getElementById('impName').value = res.suggested_name;
+          }
+          toast('已自动配对同目录 .pth 模型文件');
+        }
+      }
+    }
+
+    async function hotSwitchModel(name) {
+      if (!name) return;
+      await activateModel(name);
+    }
+
+    async function importAndActivateModel() {
+      const name = document.getElementById('impName').value.trim();
+      const model_path = document.getElementById('impPth').value.trim();
+      const index_path = document.getElementById('impIdx').value.trim() || null;
+      if (!name || !model_path) {
+        toast('请先选择 .pth 模型文件并填写模型名称');
+        return;
+      }
+      const res = await fetch('/api/models', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name,
+          model_path,
+          index_path,
+          version: document.getElementById('impVer').value,
+          sample_rate: Number(document.getElementById('impSr').value),
+        }),
+      });
+      if (!res.ok && res.status !== 409) {
+        const err = await res.json();
+        toast(err.detail || '导入失败');
+        return;
+      }
+      await activateModel(name);
+    }
+
+    async function activateModel(name) {
+      const res = await fetch('/api/models/activate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name }),
+      });
+      const data = await res.json();
+      toast(res.ok ? `下次启动使用 ${name} (${data.backend})` : (data.detail || '启用失败'));
+      loadModels();
     }
 
     async function delModel(name) {
@@ -816,7 +1024,7 @@
       loadModels();
     }
 
-    document.getElementById('applyBtn').onclick = async () => {
+    async function applyLive() {
       const res = await fetch('/api/live/config', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -830,15 +1038,19 @@
       });
       const data = await res.json();
       document.getElementById('rawLiveJson').textContent = JSON.stringify(data, null, 2);
-      toast('直播参数已更新');
+      if (!res.ok) throw Error(data.detail || '直播参数设置失败');
+    }
+    document.getElementById('applyBtn').onclick = async () => {
+      await applyLive();
+      toast(window.__audioRunning ? '参数已保存，停止并重新启动变声后生效' : '直播参数已更新');
       loadOverview();
     };
 
     document.getElementById('benchBtn').onclick = async () => {
-      const res = await fetch('/api/live/bench?blocks=50', { method: 'POST' });
+      const res = await fetch('/api/metrics');
       const data = await res.json();
       document.getElementById('rawLiveJson').textContent = JSON.stringify(data, null, 2);
-      toast(`测速完成：平均 ${data.mean_latency_ms} ms`);
+      toast(`已读取实际处理统计，包含静音块`);
       loadOverview();
     };
 
@@ -897,15 +1109,33 @@
         const inSel = document.getElementById('audioInSelect');
         const outSel = document.getElementById('audioOutSelect');
         const monSel = document.getElementById('audioMonSelect');
-        inSel.innerHTML = (devs.inputs || []).map(d =>
-          `<option value="${d.id}" ${d.is_default ? 'selected' : ''}>${d.name}${d.is_default ? ' (默认)' : ''}</option>`
+        const prevIn = inSel.value;
+        const prevOut = outSel.value;
+        const prevMon = monSel.value;
+
+        const inputs = devs.inputs || [];
+        const outputs = devs.outputs || [];
+        const physOuts = outputs.filter(d => !d.is_virtual);
+        const monList = physOuts.length ? physOuts : outputs;
+
+        const pickIn = inputs.some(d => String(d.id) === prevIn)
+          ? prevIn
+          : String((inputs.find(d => d.is_default) || inputs[0] || {}).id ?? '');
+        const pickOut = outputs.some(d => String(d.id) === prevOut)
+          ? prevOut
+          : String((outputs.find(d => d.is_virtual) || outputs.find(d => d.is_default) || outputs[0] || {}).id ?? '');
+        const pickMon = monList.some(d => String(d.id) === prevMon)
+          ? prevMon
+          : String((monList.find(d => d.is_default) || monList[0] || {}).id ?? '');
+
+        inSel.innerHTML = inputs.map(d =>
+          `<option value="${d.id}" ${String(d.id) === pickIn ? 'selected' : ''}>${d.name}${d.is_default ? ' (默认)' : ''}</option>`
         ).join('') || '<option value="">未检测到麦克风</option>';
-        outSel.innerHTML = (devs.outputs || []).map(d =>
-          `<option value="${d.id}" ${d.is_virtual ? 'selected' : (d.is_default ? 'selected' : '')}>${d.is_virtual ? '[虚拟声卡] ' : ''}${d.name}${d.is_default ? ' (默认)' : ''}</option>`
+        outSel.innerHTML = outputs.map(d =>
+          `<option value="${d.id}" ${String(d.id) === pickOut ? 'selected' : ''}>${d.is_virtual ? '[虚拟声卡] ' : ''}${d.name}${d.is_default ? ' (默认)' : ''}</option>`
         ).join('') || '<option value="">未检测到输出设备</option>';
-        const physOuts = (devs.outputs || []).filter(d => !d.is_virtual);
-        monSel.innerHTML = (physOuts.length ? physOuts : (devs.outputs || [])).map(d =>
-          `<option value="${d.id}" ${d.is_default ? 'selected' : ''}>${d.name}${d.is_default ? ' (默认)' : ''}</option>`
+        monSel.innerHTML = monList.map(d =>
+          `<option value="${d.id}" ${String(d.id) === pickMon ? 'selected' : ''}>${d.name}${d.is_default ? ' (默认)' : ''}</option>`
         ).join('') || '<option value="">未检测到耳机/扬声器</option>';
 
         let audioRunning = !!st.running;
@@ -926,27 +1156,22 @@
           dot.style.background = '#d1d5db';
           dot.style.boxShadow = 'none';
         }
-        document.getElementById('audioStatusHint').textContent = st.running ? '直通运行中' : '未启动';
+        document.getElementById('audioStatusHint').textContent = st.running ? (st.live?.ready ? '变声运行中' : '模型预热中') : (st.live?.error || '未启动');
         if (st.config) {
           document.getElementById('monitorToggle').checked = !!st.config.monitor_enabled;
         }
         document.getElementById('installDriverBtn').classList.toggle('hidden', !!devs.virtual_cable_detected);
         document.getElementById('virtualCableHint').textContent = devs.virtual_cable_detected
           ? '已检测到虚拟声卡，OBS / Discord / QQ 可直接选用对应虚拟麦克风。'
-          : '未检测到虚拟声卡驱动，点击右侧按钮一键安装内置 VB-Cable 驱动。';
+          : '未检测到虚拟声卡驱动，请从 vb-audio.com/Cable 安装 VB-CABLE。';
       } catch (e) {}
     }
 
-    async function installDriver() {
-      const res = await fetch('/api/audio/install-driver', { method: 'POST' });
-      const data = await res.json();
-      toast(res.ok ? '已拉起内置虚拟声卡驱动安装程序，安装后点「刷新设备」' : (data.detail || '启动失败'));
+    function installDriver() {
+      toast('请访问 https://vb-audio.com/Cable/ 安装驱动，重启后刷新设备');
     }
-
-    async function openCablePanel() {
-      const res = await fetch('/api/audio/control-panel', { method: 'POST' });
-      const data = await res.json();
-      toast(res.ok ? '已打开 VB-Cable 底层控制面板' : (data.detail || '未找到控制面板'));
+    function openCablePanel() {
+      toast('请在 VB-CABLE 安装目录中打开 VBCABLE_ControlPanel.exe');
     }
 
     async function saveAudioCfg() {
@@ -964,7 +1189,7 @@
           monitor_enabled: document.getElementById('monitorToggle').checked,
         }),
       });
-      toast('虚拟声卡参数已实时生效');
+      if (window.__audioRunning) toast('增益实时生效，缓冲设置下次启动生效');
     }
 
     document.getElementById('audioToggleBtn').onclick = async () => {
@@ -974,9 +1199,17 @@
         loadAudioDevices();
         return;
       }
+      await applyLive();
+      await saveAudioCfg();
       const inVal = document.getElementById('audioInSelect').value;
       const outVal = document.getElementById('audioOutSelect').value;
       const monVal = document.getElementById('audioMonSelect').value;
+      const pw = document.getElementById('startProgWrap');
+      const pb = document.getElementById('startProgBar');
+      const pt = document.getElementById('startProgText');
+      const pp = document.getElementById('startProgPct');
+      pw.classList.remove('hidden');
+      pb.style.width = '25%'; pt.textContent = '1/3 正在自检推理环境...'; pp.textContent = '25%';
       const res = await fetch('/api/audio/start', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -987,12 +1220,65 @@
         }),
       });
       const data = await res.json();
-      toast(res.ok ? '已启动实时音频直通' : (data.detail || '启动失败'));
+      if (res.status === 412) {
+        pw.classList.add('hidden');
+        toast(data.detail || '环境不全，无法启动');
+        loadEnvCheck();
+        return;
+      }
+      if (res.ok) {
+        pb.style.width = '70%'; pt.textContent = '2/3 正在加载 RVC GPU 模型...'; pp.textContent = '70%';
+        await loadAudioDevices();
+        for (let i=0; i<240; i++) {
+          const status = await fetch('/api/audio/status').then(r=>r.json());
+          if (!status.running) {
+            toast(status.live?.error || '启动已取消');
+            break;
+          }
+          if (status.live?.ready) {
+            pb.style.width = '100%'; pt.textContent = '3/3 实时变声已就绪'; pp.textContent = '100%';
+            toast('实时变声已启动');
+            break;
+          }
+          await new Promise(done=>setTimeout(done,500));
+        }
+      } else toast(data.detail || '启动失败');
+      pw.classList.add('hidden');
       loadAudioDevices();
     };
 
+    async function loadSystemLoad() {
+      try {
+        const d = await fetch('/api/system/load').then(r => r.json());
+        const el = document.getElementById('sidebarLoadList');
+        if (!el) return;
+        el.innerHTML = (d.units || []).map(u => `
+          <div>
+            <div style="display:flex;justify-content:space-between;font-size:11px;margin-bottom:2px;">
+              <span style="color:var(--text-secondary);font-family:var(--mono);">${u.id}</span>
+              <span style="color:var(--text-muted);font-family:var(--mono);">${u.detail}</span>
+            </div>
+            <div style="height:4px;background:var(--border);border-radius:999px;overflow:hidden;">
+              <div style="height:100%;width:${u.load_pct}%;background:${u.enabled ? '#111827' : '#d1d5db'};transition:width 0.3s;"></div>
+            </div>
+          </div>
+        `).join('') || '<div class="hw-meta">无设备</div>';
+      } catch (e) {}
+    }
+
     loadOverview();
     loadAudioDevices();
+    loadModels();
+    loadEnvCheck();
+    loadSystemLoad();
+    setInterval(async () => {
+      await loadSystemLoad();
+      if (window.__audioRunning) {
+        await loadOverview();
+        const status = await fetch('/api/audio/status').then(r=>r.json());
+        if (!status.running) await loadAudioDevices();
+      }
+    }, 2000);
   </script>
 </body>
 </html>

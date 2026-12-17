@@ -254,7 +254,7 @@ impl OfflineTrainer {
         // Hybrid dispatch: prefer Python + PyTorch worker when available for real GPU training,
         // otherwise fall back to the built-in Rust standalone worker.
         let use_python_worker = Command::new("python")
-            .args(["-c", "import rvc_workbench.training.worker"])
+            .args(["-c", "import rvclive.training.worker"])
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .status()
@@ -264,7 +264,7 @@ impl OfflineTrainer {
         let child = if use_python_worker {
             Command::new("python")
                 .args([
-                    "-m", "rvc_workbench.training.worker",
+                    "-m", "rvclive.training.worker",
                     "--model-name", model_name,
                     "--dataset-dir", &prepared_dir.display().to_string(),
                     "--output-dir", &out_dir.display().to_string(),

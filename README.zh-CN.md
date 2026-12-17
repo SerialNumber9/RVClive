@@ -1,98 +1,27 @@
-<div align="center">
+# RVClive
 
-# RVC-Workbench
+[English](README.md) · [最新发布](../../releases/latest)
 
-**面向本地部署的超低延迟实时 RVC 变声与弹性显存隔离训练工作台。**
+RVClive 是 Windows x64 本地实时变声器。桌面版用 Rust 和 WASAPI 管理声卡，通过独立 Python 进程执行 RVC v2 带基频模型的推理。权重、索引和训练音频不随程序发布。
 
-[![License: AGPL v3](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](LICENSE)
-[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey.svg)](#硬件可选依赖)
-[![Tech](https://img.shields.io/badge/Tauri%20v2-Rust%20%2B%20Python-orange.svg)](desktop/src-tauri/Cargo.toml)
-[![Release](https://img.shields.io/badge/Release-v0.1.0--alpha.1-f59e0b.svg)](https://github.com/SerialNumber9/RVC-Workbench/releases/tag/v0.1.0-alpha.1)
+## 首次使用
 
-[English](README.md) | **简体中文**
+1. 安装 WebView2、Python 3.12 x64 和最新显卡驱动。需要向聊天软件输出时，另行安装 [VB-CABLE](https://vb-audio.com/Cable/) 并重启。
+2. 安装发布页的 RVClive 安装包，在安装目录用 PowerShell 运行 `.\setup-runtime.ps1`。默认使用 CUDA 12.8 版 PyTorch。没有 NVIDIA 显卡时可以传入 `-Cpu`，CPU 模式可能达不到实时速度。首次联网下载依赖和 ContentVec，需要数 GB 空间。
+3. 打开 RVClive，在模型资产库导入可信的 v2 F0 模型（.pth）和可选的同模型 768 维 FAISS 索引（.index）。只使用有权使用的声音。旧版 v1 和无基频模型不适用。
+4. 选物理麦克风和 CABLE Input，在接收软件中选 CABLE Output。返听请用耳机。选择均衡模式，点启动，等模型预热完成。程序在收到预热握手后才打开音频流。
+5. 建议先用 80 ms 分块、40 ms 缓冲、0.22 检索率。低声线转高声线可试 +5 到 +8 半音。电音明显时先降低检索率。小声说话断字时调高输入增益或降低弱音保护门限。切换模型、音调、分块、缓冲后重新启动变声。
 
-</div>
+## 诊断与构建
 
----
+主窗口显示每块推理耗时、超时次数和丢块 / 欠载计数。每块耗时不包括采集、右侧上下文、播放缓冲和虚拟声卡延迟。出现启动失败请检查 `%LOCALAPPDATA%\RVClive\inference.log`。注册表文件和 Python 环境也保存在该目录。卸载程序保留这些用户数据。
 
-RVC-Workbench 将**实时直播变声**与**隔离式离线训练**彻底解耦并在显存上严格互斥，结合零前瞻因果声学门控、CPU+GPU 异构流水线、原生多 GPU / 核显 / CPU 加权分块以及弹性显存调度（思路来自 Strata），兼顾低延迟实时性与低显存稳定性。
+使用 Rust MSVC、Visual Studio C++ 构建工具及 NSIS 3，在仓库根目录运行以下命令。
 
-## 核心特性
+~~~powershell
+cargo build --release --manifest-path desktop/src-tauri/Cargo.toml
+New-Item -ItemType Directory -Force dist
+makensis installer.nsi
+~~~
 
-1. **超低延迟直播链路（目标 `≤ 100 ms`）**
-   - **零拷贝环形缓冲区（`core/ring_buffer.py`）**：预分配定长连续缓冲并支持滑动上下文读取，消除实时音频流中的频繁内存分配与 GC 抖动。
-   - **CPU 毫秒级 VAD 静音门控（`core/vad_gate.py`）**：短时能量 + 过零率配合迟滞（Hangover）状态机，静音或键盘敲击时直接旁路输出，避免 GPU 空转。
-   - **因果置信度门控（`core/confidence_gate.py`）**：仅基于当前与历史帧做单向 EMA 平滑（**0 ms 未来帧前瞻延迟**），动态调节 FAISS 检索权重 $\alpha(t)$，压制语速过快或含糊吞音时的错误吸附电音。
-   - **F0 引导 SOLA 相位对齐拼接（`core/sola.py`）**：结合基频周期引导的互相关相位搜索与 Hann 窗重叠相加，消除 `60–120 ms` 短切片拼接的周期性颤音。
-   - **本地声卡直连回路（`engines/local_audio_io.py`）**：可选基于 `sounddevice` 的本地回调直连路径，绕过 WebSocket 序列化进一步压低端到端延迟。
-
-2. **CPU + GPU 异构并行与原生多设备分块**
-   - **因果特征缓存与异构执行器（`core/hetero_pipeline.py`）**：复用历史上下文特征帧，并将 CPU 侧 VAD / SOLA / FAISS 检索与 GPU 侧 F0 / 声码器计算流水线重叠。
-   - **原生多设备池（`core/device_pool.py`）**：支持 `dgpu_only`、`igpu_plus_dgpu`（核显+独显）、`dual_dgpu`（双独显）、`dual_dgpu_plus_igpu`（双独显+核显）及 `all_hybrid`（多卡+核显+CPU）按算力权重分块推理。
-
-3. **弹性显存调度（直播 + 训练双端，思路来自 Strata）**
-   - **直播弹性显存（`core/strata_live.py`）**：动态计算直播显存预算（`compute_live_budget`），内置 `HotPhonemeCache` 一级热音素缓存减少 FAISS 重复检索，支持 `IdleUnloadMonitor` 空闲自动卸载。
-   - **低显存隔离训练（`training/`）**：通过独立子进程（`OfflineTrainer`）运行离线训练，与直播模式严格互斥；集成显存规划器（`--reserve-mb` 预留系统/桌面显存）与 `PinnedDatasetArena`（超大规模数据集自动 `np.memmap` 溢写磁盘）。
-
-4. **原生桌面端、内置虚拟声卡路由与本地模型库**
-   - **Tauri v2 无边框浅色桌面端**：极简 `#FFFFFF` 界面，内置使用说明、全参数详解、实时日志查看与一键检查更新。
-   - **Rust 原生 WASAPI 音频路由（`rust/src/audio_io.rs`）**：支持物理麦克风直通虚拟声卡、实时输入/输出增益与缓冲调节、独立开关控制的耳机返听输出，以及随包内置 VB-Cable 驱动与控制面板支持。
-   - **FAISS 索引压缩与本地模型库**：内置 `SQ8 / IVF-PQ` 一键索引压缩（`engines/faiss_compress.py`）与本地模型资产库（`storage/registry.py`）。
-
-## 快速开始
-
-### 方式一：Windows 桌面端安装包（推荐）
-
-前往 [GitHub Releases](https://github.com/SerialNumber9/RVC-Workbench/releases/tag/v0.1.0-alpha.1) 下载 `RVC-Workbench_0.1.0-alpha.1_x64-setup.exe` 一键安装（免管理员权限）。
-
-### 方式二：Python CLI / 开发模式
-
-```bash
-pip install -e .
-rvc-workbench serve
-```
-
-浏览器打开 `http://127.0.0.1:8765` 即可使用控制台（支持 `/ws/stream` 实时推流、`/api/live/vram-elastic` 与 `/api/metrics` 监控）。
-
-```bash
-# 探测显卡显存并输出直播与训练显存配置建议
-rvc-workbench vram --reserve-mb 768
-
-# 运行流式单块延迟基准测试
-rvc-workbench bench --block-ms 80 --blocks 50
-
-# 启动隔离式低显存离线训练
-rvc-workbench train --name my_voice --raw-dir ./wavs --epochs 20 --reserve-mb 768
-
-# 压缩 FAISS .index 文件以降低内存与检索延迟
-rvc-workbench compress-index --input model.index --output model_sq8.index --mode sq8
-```
-
-## 硬件可选依赖
-
-| 本地硬件 / 场景 | 推荐安装命令 |
-| :--- | :--- |
-| NVIDIA RTX 50 系 (CUDA 12.8) | `pip install -e ".[gpu-cu128,live-audio]"` |
-| NVIDIA RTX 40 系及更早 (CUDA 11.8) | `pip install -e ".[gpu-cu118,live-audio]"` |
-| 仅 CPU / 开发环境 | `pip install -e ".[dev]"` |
-
-## 目录结构
-
-```text
-RVC-Workbench/
-├── desktop/src-tauri/     # Tauri v2 桌面端与 Windows NSIS 安装包配置
-├── rust/                  # Rust 原生 DSP、WASAPI 虚拟声卡路由与 Axum 控制面
-└── src/rvc_workbench/
-    ├── api/               # Python FastAPI REST 与 /ws/stream WebSocket 服务
-    ├── core/              # 环形缓冲区、VAD、因果门控、SOLA、异构流水线、多设备池、弹性显存调度
-    ├── engines/           # 实时 RVC 引擎、本地声卡直连、FAISS SQ8/IVF-PQ 压缩
-    ├── storage/           # SQLite 模型资产与配置管理
-    ├── training/          # 隔离式低显存训练器、数据预处理与 memmap 内存池
-    ├── web/               # 内置浅色无边框桌面端前端界面
-    ├── security.py        # 本地回环 Host/Origin 守卫与模型名白名单校验
-    └── cli.py             # 命令行入口
-```
-
-## 开源协议
-
-本项目基于 [GNU Affero General Public License v3.0](LICENSE)（`AGPL-3.0-or-later`）开源。
+桌面实时路径使用 ContentVec、FCPE、CPU FAISS 和 GPU 或 CPU 声码器，暂不支持多 GPU 拆分。开发用的 Python 服务和 DSP 基准不代表桌面端的实际变声性能。

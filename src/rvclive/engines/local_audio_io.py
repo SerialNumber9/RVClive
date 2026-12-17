@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import numpy as np
 
-from rvc_workbench.engines.base import LiveFrameResult
-from rvc_workbench.engines.rvc_live_engine import RVCLiveEngine
+from rvclive.engines.base import LiveFrameResult
+from rvclive.engines.rvc_live_engine import RVCLiveEngine
 
 
 class LocalAudioLoop:

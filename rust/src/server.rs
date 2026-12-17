@@ -19,7 +19,6 @@ use serde::Deserialize;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-const FALLBACK_HTML: &str = "<h1>RVC-Workbench</h1><p>External UI file <code>resources/web/index.html</code> not found.</p>";
 const MAX_WS_FRAME_BYTES: usize = 1 << 20; // 1 MiB
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -42,7 +41,10 @@ pub fn build_router(workspace: PathBuf, extra_hosts: Vec<String>) -> Router {
     let state = Arc::new(AppState {
         workspace,
         registry_file,
-        extra_hosts: extra_hosts.into_iter().map(|h| h.to_ascii_lowercase()).collect(),
+        extra_hosts: extra_hosts
+            .into_iter()
+            .map(|h| h.to_ascii_lowercase())
+            .collect(),
         engine: Arc::new(Mutex::new(engine)),
         trainer: Mutex::new(trainer),
         audio_router: Mutex::new(AudioRouter::new()),
@@ -65,9 +67,18 @@ pub fn build_router(workspace: PathBuf, extra_hosts: Vec<String>) -> Router {
         .route("/api/audio/status", get(audio_status_handler))
         .route("/api/audio/start", post(audio_start_handler))
         .route("/api/audio/stop", post(audio_stop_handler))
-        .route("/api/audio/config", get(audio_config_get_handler).post(audio_config_set_handler))
-        .route("/api/audio/install-driver", post(audio_install_driver_handler))
-        .route("/api/audio/control-panel", post(audio_control_panel_handler))
+        .route(
+            "/api/audio/config",
+            get(audio_config_get_handler).post(audio_config_set_handler),
+        )
+        .route(
+            "/api/audio/install-driver",
+            post(audio_install_driver_handler),
+        )
+        .route(
+            "/api/audio/control-panel",
+            post(audio_control_panel_handler),
+        )
         .route("/api/app/logs", get(app_logs_handler))
         .route("/api/app/open-workspace", post(app_open_workspace_handler))
         .route("/api/app/check-update", get(app_check_update_handler))
@@ -75,16 +86,35 @@ pub fn build_router(workspace: PathBuf, extra_hosts: Vec<String>) -> Router {
         .route("/api/train/plan", get(train_plan_handler))
         .route("/api/train/start", post(train_start_handler))
         .route("/api/train/status/:model_name", get(train_status_handler))
-        .route("/api/models", get(list_models_handler).post(create_model_handler))
+        .route(
+            "/api/models",
+            get(list_models_handler).post(create_model_handler),
+        )
+        .route("/api/models/active", get(active))
+        .route("/api/models/activate", post(activate))
+        .route("/api/models/browse", post(browse))
+        .route("/api/env/check", get(env_status))
+        .route("/api/system/load", get(system_load))
         .route("/api/models/:name", delete(delete_model_handler))
-        .layer(middleware::from_fn_with_state(state.clone(), local_origin_guard))
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            local_origin_guard,
+        ))
         .with_state(state)
 }
 
-async fn local_origin_guard(State(state): State<Arc<AppState>>, req: Request, next: Next) -> Response {
+async fn local_origin_guard(
+    State(state): State<Arc<AppState>>,
+    req: Request,
+    next: Next,
+) -> Response {
     let host = req.headers().get("host").and_then(|v| v.to_str().ok());
     if !is_allowed_host(host, &state.extra_hosts) {
-        return (StatusCode::FORBIDDEN, Json(serde_json::json!({"detail": "Host not allowed"}))).into_response();
+        return (
+            StatusCode::FORBIDDEN,
+            Json(serde_json::json!({"detail": "Host not allowed"})),
+        )
+            .into_response();
     }
     if !matches!(*req.method(), Method::GET | Method::HEAD | Method::OPTIONS) {
         let origin = req.headers().get("origin").and_then(|v| v.to_str().ok());
@@ -99,38 +129,8 @@ async fn local_origin_guard(State(state): State<Arc<AppState>>, req: Request, ne
     next.run(req).await
 }
 
-fn resolve_external_web_index() -> Option<PathBuf> {
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            let candidates = [
-                dir.join("resources").join("web").join("index.html"),
-                dir.join("web").join("index.html"),
-            ];
-            for c in candidates {
-                if c.is_file() {
-                    return Some(c);
-                }
-            }
-        }
-    }
-    let dev = PathBuf::from("src/rvc_workbench/web/index.html");
-    if dev.is_file() {
-        return Some(dev);
-    }
-    let parent_dev = PathBuf::from("../src/rvc_workbench/web/index.html");
-    if parent_dev.is_file() {
-        return Some(parent_dev);
-    }
-    None
-}
-
-async fn index_handler() -> Html<String> {
-    if let Some(path) = resolve_external_web_index() {
-        if let Ok(html) = std::fs::read_to_string(path) {
-            return Html(html);
-        }
-    }
-    Html(FALLBACK_HTML.to_string())
+async fn index_handler() -> Html<&'static str> {
+    Html(include_str!("../../src/rvclive/web/index.html"))
 }
 
 async fn health_handler(State(state): State<Arc<AppState>>) -> Json<serde_json::Value> {
@@ -139,7 +139,7 @@ async fn health_handler(State(state): State<Arc<AppState>>) -> Json<serde_json::
     Json(serde_json::json!({
         "status": "ok",
         "version": VERSION,
-        "runtime": "hybrid-rust-dsp+python-ml",
+        "runtime": "WASAPI + RVC v2",
         "active_mode": if is_tr { "training" } else { "live" },
         "vram_tier": eng.profile.tier,
         "topology": eng.topology,
@@ -168,7 +168,11 @@ async fn toggle_device_handler(
     let mut eng = state.engine.lock().unwrap();
     match eng.toggle_device(&payload.device_id) {
         Ok(v) => Json(v).into_response(),
-        Err(e) => (StatusCode::BAD_REQUEST, Json(serde_json::json!({"detail": e}))).into_response(),
+        Err(e) => (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({"detail": e})),
+        )
+            .into_response(),
     }
 }
 
@@ -184,12 +188,23 @@ async fn set_topology_handler(
     let mut eng = state.engine.lock().unwrap();
     match eng.set_topology(&payload.topology) {
         Ok(v) => Json(v).into_response(),
-        Err(e) => (StatusCode::BAD_REQUEST, Json(serde_json::json!({"detail": e}))).into_response(),
+        Err(e) => (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({"detail": e})),
+        )
+            .into_response(),
     }
 }
 
 async fn metrics_handler(State(state): State<Arc<AppState>>) -> Json<serde_json::Value> {
-    Json(state.engine.lock().unwrap().get_metrics())
+    let st = state.audio_router.lock().unwrap().status();
+    let live = &st["live"];
+    Json(
+        serde_json::json!({"mean_latency_ms":live["mean_ms"], "p95_latency_ms":live["p95_ms"],
+        "block_budget_ms":live["block_ms"],"overruns":live["overruns"],"dropped":live["dropped"],
+        "underruns":live["underruns"],"vram_state":if live["ready"]==true{"ready"}else{"idle"},
+        "topology":"ContentVec + FCPE + FAISS","runtime":"RVC v2"}),
+    )
 }
 
 async fn vram_profile_handler(State(state): State<Arc<AppState>>) -> Json<serde_json::Value> {
@@ -245,23 +260,44 @@ async fn live_config_handler(
     }
     if let Some(v) = p.block_ms {
         if !(10..=1000).contains(&v) {
-            return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"detail": "block_ms out of range"}))).into_response();
+            return (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Json(serde_json::json!({"detail": "block_ms out of range"})),
+            )
+                .into_response();
         }
         cfg.block_ms = v;
     }
-    if let Some(v) = p.context_ms { cfg.context_ms = v.min(4000); }
-    if let Some(v) = p.sola_overlap_ms { cfg.sola_overlap_ms = v.clamp(1, 200); }
-    if let Some(v) = p.sola_search_ms { cfg.sola_search_ms = v.min(200); }
-    if let Some(v) = p.vad_threshold_db { cfg.vad_threshold_db = v.clamp(-120.0, 0.0); }
-    if let Some(v) = p.pitch_shift { cfg.pitch_shift = v.clamp(-24, 24); }
-    if let Some(v) = p.index_rate { cfg.index_rate = v.clamp(0.0, 1.0); }
-    if let Some(v) = p.use_confidence_gate { cfg.use_confidence_gate = v; }
-    if let Some(v) = p.ema_alpha { cfg.ema_alpha = v.clamp(0.0, 1.0); }
+    if let Some(v) = p.context_ms {
+        cfg.context_ms = v.min(4000);
+    }
+    if let Some(v) = p.sola_overlap_ms {
+        cfg.sola_overlap_ms = v.clamp(1, 200);
+    }
+    if let Some(v) = p.sola_search_ms {
+        cfg.sola_search_ms = v.min(200);
+    }
+    if let Some(v) = p.vad_threshold_db {
+        cfg.vad_threshold_db = v.clamp(-120.0, 0.0);
+    }
+    if let Some(v) = p.pitch_shift {
+        cfg.pitch_shift = v.clamp(-24, 24);
+    }
+    if let Some(v) = p.index_rate {
+        cfg.index_rate = v.clamp(0.0, 1.0);
+    }
+    if let Some(v) = p.use_confidence_gate {
+        cfg.use_confidence_gate = v;
+    }
+    if let Some(v) = p.ema_alpha {
+        cfg.ema_alpha = v.clamp(0.0, 1.0);
+    }
 
     let block_ms = cfg.block_ms;
     let index_rate = cfg.index_rate;
     state.engine.lock().unwrap().reconfigure(cfg);
-    Json(serde_json::json!({"status": "updated", "block_ms": block_ms, "index_rate": index_rate})).into_response()
+    Json(serde_json::json!({"status": "updated", "block_ms": block_ms, "index_rate": index_rate}))
+        .into_response()
 }
 
 #[derive(Deserialize)]
@@ -274,9 +310,20 @@ async fn vram_elastic_handler(
     Json(p): Json<ElasticPayload>,
 ) -> Response {
     if !(0.0..=8192.0).contains(&p.target_cache_mb) {
-        return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"detail": "target_cache_mb out of range"}))).into_response();
+        return (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Json(serde_json::json!({"detail": "target_cache_mb out of range"})),
+        )
+            .into_response();
     }
-    Json(state.engine.lock().unwrap().set_vram_elastic(p.target_cache_mb)).into_response()
+    Json(
+        state
+            .engine
+            .lock()
+            .unwrap()
+            .set_vram_elastic(p.target_cache_mb),
+    )
+    .into_response()
 }
 
 async fn live_reset_handler(State(state): State<Arc<AppState>>) -> Json<serde_json::Value> {
@@ -318,7 +365,8 @@ async fn live_bench_handler(
     }
     lats.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
     let mean = ((lats.iter().sum::<f64>() / lats.len() as f64) * 1000.0).round() / 1000.0;
-    let p95 = (lats[((lats.len() as f64 * 0.95) as usize).min(lats.len() - 1)] * 1000.0).round() / 1000.0;
+    let p95 =
+        (lats[((lats.len() as f64 * 0.95) as usize).min(lats.len() - 1)] * 1000.0).round() / 1000.0;
     Json(serde_json::json!({
         "blocks": lats.len(),
         "block_budget_ms": eng.config.block_ms,
@@ -337,7 +385,8 @@ async fn ws_stream_handler(
 ) -> Response {
     let host = headers.get("host").and_then(|v| v.to_str().ok());
     let origin = headers.get("origin").and_then(|v| v.to_str().ok());
-    if !is_allowed_host(host, &state.extra_hosts) || !is_allowed_origin(origin, &state.extra_hosts) {
+    if !is_allowed_host(host, &state.extra_hosts) || !is_allowed_origin(origin, &state.extra_hosts)
+    {
         return (StatusCode::FORBIDDEN, "Origin not allowed").into_response();
     }
     if state.trainer.lock().unwrap().is_training() {
@@ -363,10 +412,19 @@ async fn handle_ws(mut socket: WebSocket, state: Arc<AppState>) {
                     .chunks_exact(4)
                     .map(|b| {
                         let v = f32::from_le_bytes([b[0], b[1], b[2], b[3]]);
-                        if v.is_finite() { v } else { 0.0 }
+                        if v.is_finite() {
+                            v
+                        } else {
+                            0.0
+                        }
                     })
                     .collect();
-                let out = state.engine.lock().unwrap().process_block(&samples).audio_out;
+                let out = state
+                    .engine
+                    .lock()
+                    .unwrap()
+                    .process_block(&samples)
+                    .audio_out;
                 let mut out_bytes = Vec::with_capacity(out.len() * 4);
                 for s in out {
                     out_bytes.extend_from_slice(&s.to_le_bytes());
@@ -410,18 +468,34 @@ async fn train_start_handler(
     Json(p): Json<TrainStartPayload>,
 ) -> Response {
     if let Err(e) = validate_model_name(&p.model_name) {
-        return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"detail": e}))).into_response();
+        return (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Json(serde_json::json!({"detail": e})),
+        )
+            .into_response();
     }
     let epochs = p.epochs.unwrap_or(20);
     if !(1..=10000).contains(&epochs) {
-        return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"detail": "epochs out of range"}))).into_response();
+        return (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Json(serde_json::json!({"detail": "epochs out of range"})),
+        )
+            .into_response();
     }
     let sr = p.sample_rate.unwrap_or(40000);
     if !matches!(sr, 16000 | 22050 | 32000 | 40000 | 44100 | 48000) {
-        return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"detail": "unsupported sample_rate"}))).into_response();
+        return (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Json(serde_json::json!({"detail": "unsupported sample_rate"})),
+        )
+            .into_response();
     }
     if state.trainer.lock().unwrap().is_training() {
-        return (StatusCode::CONFLICT, Json(serde_json::json!({"detail": "A training job is already running."}))).into_response();
+        return (
+            StatusCode::CONFLICT,
+            Json(serde_json::json!({"detail": "A training job is already running."})),
+        )
+            .into_response();
     }
     let raw_dir = PathBuf::from(&p.raw_audio_dir);
     if !raw_dir.is_dir() {
@@ -435,7 +509,13 @@ async fn train_start_handler(
     let prep_dir = state.workspace.join("datasets").join(&p.model_name);
     let stats = match prepare_dataset_dir(&raw_dir, &prep_dir) {
         Ok(s) => s,
-        Err(e) => return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"detail": e}))).into_response(),
+        Err(e) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({"detail": e})),
+            )
+                .into_response()
+        }
     };
     if stats.segments_created == 0 {
         return (
@@ -454,7 +534,11 @@ async fn train_start_handler(
         &state.registry_file,
     ) {
         Ok(job) => Json(serde_json::json!({"dataset": stats, "job": job})).into_response(),
-        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"detail": e}))).into_response(),
+        Err(e) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({"detail": e})),
+        )
+            .into_response(),
     }
 }
 
@@ -464,7 +548,11 @@ async fn train_status_handler(
 ) -> Response {
     match state.trainer.lock().unwrap().status(&model_name) {
         Ok(st) => Json(st).into_response(),
-        Err(e) => (StatusCode::BAD_REQUEST, Json(serde_json::json!({"detail": e}))).into_response(),
+        Err(e) => (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({"detail": e})),
+        )
+            .into_response(),
     }
 }
 
@@ -488,7 +576,11 @@ async fn create_model_handler(
     Json(p): Json<ModelCreatePayload>,
 ) -> Response {
     if let Err(e) = validate_model_name(&p.name) {
-        return (StatusCode::UNPROCESSABLE_ENTITY, Json(serde_json::json!({"detail": e}))).into_response();
+        return (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Json(serde_json::json!({"detail": e})),
+        )
+            .into_response();
     }
     let reg = ModelRegistry::new(&state.registry_file);
     let rec = ModelRecord {
@@ -543,15 +635,35 @@ async fn audio_start_handler(
         )
             .into_response();
     }
+    let Some(model) = selected(&state) else {
+        return (
+            StatusCode::PRECONDITION_FAILED,
+            Json(serde_json::json!({"detail":"请先启用模型"})),
+        )
+            .into_response();
+    };
+    if !crate::audio_io::runtime(&state.workspace).is_file() {
+        return (
+            StatusCode::PRECONDITION_FAILED,
+            Json(serde_json::json!({"detail":"请运行 setup-runtime.ps1 安装推理环境"})),
+        )
+            .into_response();
+    }
     let eng = state.engine.clone();
-    match state
-        .audio_router
-        .lock()
-        .unwrap()
-        .start(p.input_id, p.output_id, p.monitor_output_id, eng)
-    {
+    match state.audio_router.lock().unwrap().start(
+        p.input_id,
+        p.output_id,
+        p.monitor_output_id,
+        eng,
+        model,
+        state.workspace.clone(),
+    ) {
         Ok(v) => Json(v).into_response(),
-        Err(e) => (StatusCode::BAD_REQUEST, Json(serde_json::json!({"detail": e}))).into_response(),
+        Err(e) => (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({"detail": e})),
+        )
+            .into_response(),
     }
 }
 
@@ -563,7 +675,11 @@ async fn audio_stop_handler(State(state): State<Arc<AppState>>) -> Json<serde_js
 async fn audio_install_driver_handler() -> Response {
     match install_virtual_cable_driver() {
         Ok(v) => Json(v).into_response(),
-        Err(e) => (StatusCode::NOT_FOUND, Json(serde_json::json!({"detail": e}))).into_response(),
+        Err(e) => (
+            StatusCode::NOT_FOUND,
+            Json(serde_json::json!({"detail": e})),
+        )
+            .into_response(),
     }
 }
 
@@ -581,7 +697,11 @@ async fn audio_config_set_handler(
 async fn audio_control_panel_handler() -> Response {
     match open_vbcable_control_panel() {
         Ok(v) => Json(v).into_response(),
-        Err(e) => (StatusCode::NOT_FOUND, Json(serde_json::json!({"detail": e}))).into_response(),
+        Err(e) => (
+            StatusCode::NOT_FOUND,
+            Json(serde_json::json!({"detail": e})),
+        )
+            .into_response(),
     }
 }
 
@@ -589,10 +709,16 @@ async fn app_logs_handler(State(state): State<Arc<AppState>>) -> Json<serde_json
     let eng = state.engine.lock().unwrap();
     let audio = state.audio_router.lock().unwrap().status();
     let mut lines = vec![
-        format!("[INFO] RVC-Workbench v{VERSION} (Tauri v2 + Rust DSP/WASAPI)"),
+        format!("[INFO] RVClive v{VERSION} (Tauri v2 + Rust DSP/WASAPI)"),
         format!("[INFO] Workspace: {}", state.workspace.display()),
-        format!("[INFO] Hardware Tier: {} ({} GB VRAM), Topology: {}", eng.profile.tier, eng.profile.vram_gb, eng.topology),
-        format!("[INFO] Audio Router: running={}, in={:?}, out={:?}", audio["running"], audio["input_device"], audio["output_device"]),
+        format!(
+            "[INFO] Hardware Tier: {} ({} GB VRAM), Topology: {}",
+            eng.profile.tier, eng.profile.vram_gb, eng.topology
+        ),
+        format!(
+            "[INFO] Audio Router: running={}, in={:?}, out={:?}",
+            audio["running"], audio["input_device"], audio["output_device"]
+        ),
     ];
     let models_dir = state.workspace.join("models");
     if let Ok(entries) = std::fs::read_dir(&models_dir) {
@@ -600,8 +726,19 @@ async fn app_logs_handler(State(state): State<Arc<AppState>>) -> Json<serde_json
             let log_p = e.path().join("worker.log");
             if let Ok(txt) = std::fs::read_to_string(&log_p) {
                 if !txt.trim().is_empty() {
-                    lines.push(format!("--- worker.log ({}) ---", e.file_name().to_string_lossy()));
-                    lines.push(txt.chars().rev().take(1500).collect::<String>().chars().rev().collect());
+                    lines.push(format!(
+                        "--- worker.log ({}) ---",
+                        e.file_name().to_string_lossy()
+                    ));
+                    lines.push(
+                        txt.chars()
+                            .rev()
+                            .take(1500)
+                            .collect::<String>()
+                            .chars()
+                            .rev()
+                            .collect(),
+                    );
                 }
             }
         }
@@ -632,7 +769,7 @@ async fn app_check_update_handler() -> Json<serde_json::Value> {
     {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x08000000;
-        let cmd = "try { (Invoke-RestMethod -Uri 'https://api.github.com/repos/SerialNumber9/RVC-Workbench/releases/latest' -TimeoutSec 5).tag_name } catch { '' }";
+        let cmd = "try { (Invoke-RestMethod -Uri 'https://api.github.com/repos/SerialNumber9/RVClive/releases/latest' -TimeoutSec 5).tag_name } catch { '' }";
         if let Ok(out) = std::process::Command::new("powershell")
             .args(["-NoProfile", "-Command", cmd])
             .creation_flags(CREATE_NO_WINDOW)
@@ -652,6 +789,79 @@ async fn app_check_update_handler() -> Json<serde_json::Value> {
         "current": format!("v{VERSION}"),
         "latest": latest,
         "has_update": has_update,
-        "repo_url": "https://github.com/SerialNumber9/RVC-Workbench",
+        "repo_url": "https://github.com/SerialNumber9/RVClive",
     }))
+}
+
+fn selected(state: &AppState) -> Option<ModelRecord> {
+    let name = std::fs::read_to_string(state.workspace.join("selected.txt")).ok()?;
+    ModelRegistry::new(&state.registry_file)
+        .list_models()
+        .into_iter()
+        .find(|m| m.name == name.trim())
+}
+async fn active(State(state): State<Arc<AppState>>) -> Json<serde_json::Value> {
+    let model = selected(&state);
+    Json(
+        serde_json::json!({"active":model.is_some(),"name":model.map(|m|m.name),"backend":"RVC v2"}),
+    )
+}
+async fn activate(
+    State(state): State<Arc<AppState>>,
+    Json(payload): Json<serde_json::Value>,
+) -> Response {
+    let models = ModelRegistry::new(&state.registry_file).list_models();
+    let Some(m) = models.iter().find(|m| payload["name"] == m.name) else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    if !std::path::Path::new(&m.model_path).is_file() || m.version != "v2" {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({"detail":"需要本地 RVC v2 F0 模型"})),
+        )
+            .into_response();
+    }
+    if std::fs::write(state.workspace.join("selected.txt"), &m.name).is_err() {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    }
+    active(State(state)).await.into_response()
+}
+async fn browse(Json(p): Json<serde_json::Value>) -> Json<serde_json::Value> {
+    let ext = if p["kind"] == "pth" { "pth" } else { "index" };
+    let script=format!("Add-Type -AssemblyName System.Windows.Forms; $d=New-Object System.Windows.Forms.OpenFileDialog; $d.Filter='RVC|*.{ext}'; if($d.ShowDialog() -eq 'OK'){{[Console]::OutputEncoding=[Text.Encoding]::UTF8;[Console]::Write($d.FileName)}}");
+    let mut cmd = std::process::Command::new("powershell.exe");
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x08000000);
+    }
+    let path = cmd
+        .args(["-NoProfile", "-STA", "-Command", &script])
+        .output()
+        .ok()
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .unwrap_or_default();
+    let name = std::path::Path::new(&path)
+        .file_stem()
+        .and_then(|n| n.to_str());
+    Json(serde_json::json!({"path":path,"suggested_name":name}))
+}
+async fn env_status(State(state): State<Arc<AppState>>) -> Json<serde_json::Value> {
+    let py = crate::audio_io::runtime(&state.workspace);
+    let ok = py.is_file()
+        && crate::audio_io::sources()
+            .join("rvclive/engines/rvc_v2_infer.py")
+            .is_file();
+    Json(
+        serde_json::json!({"ready":ok,"items":[{"label":"Python / RVC v2","ok":ok,"detail":if ok{"已安装"}else{"请运行 setup-runtime.ps1"}}]}),
+    )
+}
+async fn system_load(State(state): State<Arc<AppState>>) -> Json<serde_json::Value> {
+    let status = state.audio_router.lock().unwrap().status();
+    let v = &status["live"];
+    let ms = v["last_ms"].as_f64().unwrap_or_default();
+    let limit = v["block_ms"].as_f64().unwrap_or_default().max(1.);
+    Json(
+        serde_json::json!({"units":[{"id":"RVC","enabled":v["ready"],"detail":format!("{ms:.1} / {limit:.0} ms"),"load_pct":(ms/limit*100.).min(100.)}]}),
+    )
 }

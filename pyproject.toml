@@ -3,8 +3,8 @@ requires = ["setuptools>=68.0", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "rvc-workbench"
-version = "0.1.0a1"
+name = "rvclive"
+version = "0.3.0"
 description = "Ultra-low-latency live streaming RVC voice changer with RingBuffer, VAD gate, Causal Confidence Gate, and SOLA splicing"
 readme = "README.md"
 license = {text = "AGPL-3.0-or-later"}
@@ -34,6 +34,8 @@ gpu-cu128 = [
 live-audio = [
     "sounddevice>=0.4.7",
     "torchfcpe>=0.0.4",
+    "transformers>=4.48,<6",
+    "safetensors>=0.5",
 ]
 dev = [
     "pytest>=8.0.0",
@@ -42,7 +44,7 @@ dev = [
 ]
 
 [project.scripts]
-rvc-workbench = "rvc_workbench.cli:main"
+rvclive = "rvclive.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

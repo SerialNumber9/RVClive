@@ -1,16 +1,16 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "RVC-Workbench",
-  "version": "0.1.0-alpha.1",
-  "identifier": "dev.rvcworkbench.desktop",
+  "productName": "RVClive",
+  "version": "0.3.0",
+  "identifier": "dev.rvclive.desktop",
   "build": {
-    "frontendDist": "../../src/rvc_workbench/web"
+    "frontendDist": "../../src/rvclive/web"
   },
   "app": {
     "withGlobalTauri": true,
     "windows": [
       {
-        "title": "RVC-Workbench",
+        "title": "RVClive",
         "width": 1200,
         "height": 820,
         "resizable": true,
@@ -20,12 +20,17 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis"],
+    "targets": [
+      "nsis"
+    ],
     "licenseFile": "../../LICENSE",
-    "icon": ["icons/icon.ico", "icons/icon.png"],
+    "icon": [
+      "icons/icon.ico",
+      "icons/icon.png"
+    ],
     "resources": {
-      "../../src/rvc_workbench/web/index.html": "resources/web/index.html",
-      "resources/drivers/vbcable/*": "resources/drivers/vbcable/"
+      "../../src/rvclive": "src/rvclive",
+      "../../setup-runtime.ps1": "setup-runtime.ps1"
     },
     "windows": {
       "nsis": {

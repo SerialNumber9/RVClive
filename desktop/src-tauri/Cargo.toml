@@ -1,9 +1,9 @@
 [package]
-name = "rvc-workbench-desktop"
-version = "0.1.0-alpha.1"
+name = "RVClive"
+version = "0.3.0"
 edition = "2021"
 license = "AGPL-3.0-or-later"
-description = "Tauri v2 desktop application for RVC-Workbench"
+description = "Tauri v2 desktop application for RVClive"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -18,6 +18,6 @@ tauri = { version = "2", features = [] }
 tokio = { version = "1", features = ["full"] }
 
 [profile.release]
-lto = true
-codegen-units = 1
+lto = false
+codegen-units = 16
 strip = true

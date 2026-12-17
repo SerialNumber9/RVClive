@@ -1,4 +1,4 @@
-"""Command-line interface for RVC-Workbench (Live Mode + Strata Low-VRAM Training)."""
+"""Command-line interface for RVClive (Live Mode + Strata Low-VRAM Training)."""
 
 from __future__ import annotations
 
@@ -8,25 +8,25 @@ from pathlib import Path
 import numpy as np
 import uvicorn
 
-from rvc_workbench.api.server import create_app
-from rvc_workbench.core.vram_scheduler import LiveVRAMScheduler, detect_live_vram_profile
-from rvc_workbench.engines.base import LiveStreamConfig
-from rvc_workbench.engines.faiss_compress import compress_faiss_index
-from rvc_workbench.engines.rvc_live_engine import RVCLiveEngine
-from rvc_workbench.security import validate_model_name
-from rvc_workbench.training.dataset_prep import DatasetPreparer
-from rvc_workbench.training.strata_memory import StrataVRAMPlanner
-from rvc_workbench.training.trainer import OfflineTrainer, TrainConfig
+from rvclive.api.server import create_app
+from rvclive.core.vram_scheduler import LiveVRAMScheduler, detect_live_vram_profile
+from rvclive.engines.base import LiveStreamConfig
+from rvclive.engines.faiss_compress import compress_faiss_index
+from rvclive.engines.rvc_live_engine import RVCLiveEngine
+from rvclive.security import validate_model_name
+from rvclive.training.dataset_prep import DatasetPreparer
+from rvclive.training.strata_memory import StrataVRAMPlanner
+from rvclive.training.trainer import OfflineTrainer, TrainConfig
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(prog="rvc-workbench", description="Live Streaming + Strata Low-VRAM Training Workbench")
+    parser = argparse.ArgumentParser(prog="rvclive", description="Live Streaming + Strata Low-VRAM Training Workbench")
     sub = parser.add_subparsers(dest="command", required=True)
 
     serve_p = sub.add_parser("serve", help="Start the local FastAPI + WebSocket server")
     serve_p.add_argument("--host", default="127.0.0.1")
     serve_p.add_argument("--port", type=int, default=8765)
-    serve_p.add_argument("--workspace", default=".workbench_live")
+    serve_p.add_argument("--workspace", default=".rvclive_live")
     serve_p.add_argument(
         "--allow-host", action="append", default=[], help="Extra Host/Origin hostname to trust (repeatable)"
     )
@@ -42,7 +42,7 @@ def main() -> None:
     train_p.add_argument("--raw-dir", required=True, help="Directory of clean WAV recordings")
     train_p.add_argument("--epochs", type=int, default=20)
     train_p.add_argument("--reserve-mb", type=float, default=768.0, help="VRAM headroom reserved for OS/display")
-    train_p.add_argument("--workspace", default=".workbench_live")
+    train_p.add_argument("--workspace", default=".rvclive_live")
 
     comp_p = sub.add_parser("compress-index", help="Compress a FAISS .index file via SQ8 or IVF-PQ")
     comp_p.add_argument("--input", required=True)
