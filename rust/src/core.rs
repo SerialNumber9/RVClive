@@ -500,6 +500,59 @@ pub fn detect_compute_devices() -> Vec<ComputeDevice> {
             }
         }
     }
+    // Probe integrated GPUs (AMD Radeon / Intel Graphics) on Windows via WMI (DirectML)
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        if let Ok(out) = std::process::Command::new("powershell")
+            .args([
+                "-NoProfile",
+                "-Command",
+                "Get-CimInstance Win32_VideoController | ForEach-Object { \"$($_.Name)|$($_.AdapterRAM)\" }",
+            ])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+        {
+            if out.status.success() {
+                let text = String::from_utf8_lossy(&out.stdout);
+                let mut igpu_idx = 0usize;
+                for line in text.lines() {
+                    let parts: Vec<&str> = line.split('|').collect();
+                    if parts.is_empty() {
+                        continue;
+                    }
+                    let name = parts[0].trim();
+                    let lower = name.to_ascii_lowercase();
+                    if name.is_empty()
+                        || lower.contains("nvidia")
+                        || lower.contains("virtual")
+                        || lower.contains("mumu")
+                        || lower.contains("microsoft basic")
+                        || lower.contains("parsec")
+                        || lower.contains("citrix")
+                    {
+                        continue;
+                    }
+                    if lower.contains("amd") || lower.contains("radeon") || lower.contains("intel") {
+                        let ram_bytes: f64 = parts.get(1).and_then(|s| s.trim().parse().ok()).unwrap_or(536870912.0);
+                        let vram_mb = ((ram_bytes / (1024.0 * 1024.0)) as f32).max(512.0).round();
+                        devices.push(ComputeDevice {
+                            device_id: format!("igpu:dml:{igpu_idx}"),
+                            kind: "igpu".into(),
+                            backend: "directml".into(),
+                            name: name.to_string(),
+                            vram_mb,
+                            compute_weight: 1.8,
+                            enabled: true,
+                        });
+                        igpu_idx += 1;
+                    }
+                }
+            }
+        }
+    }
+
     devices.push(ComputeDevice {
         device_id: "cpu:0".into(),
         kind: "cpu".into(),

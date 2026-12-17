@@ -173,10 +173,39 @@ impl RvcLiveEngine {
     pub fn set_topology(&mut self, topology: &str) -> Result<serde_json::Value, String> {
         let active = build_topology(topology, &self.all_devices)?;
         self.topology = topology.to_string();
+        for d in &mut self.all_devices {
+            d.enabled = active.iter().any(|a| a.device_id == d.device_id);
+        }
         self.stage_map = assign_live_stages(&active);
         self.active_devices = active;
         Ok(serde_json::json!({
             "topology": self.topology,
+            "all_devices": self.all_devices,
+            "active_devices": self.active_devices,
+            "stage_map": self.stage_map,
+        }))
+    }
+
+    pub fn toggle_device(&mut self, device_id: &str) -> Result<serde_json::Value, String> {
+        let Some(pos) = self.all_devices.iter().position(|d| d.device_id == device_id) else {
+            return Err(format!("Device not found: {device_id}"));
+        };
+        let enabled_count = self.all_devices.iter().filter(|d| d.enabled).count();
+        if self.all_devices[pos].enabled && enabled_count <= 1 {
+            return Err("至少需要保持一个计算设备处于启用状态".into());
+        }
+        self.all_devices[pos].enabled = !self.all_devices[pos].enabled;
+        let active: Vec<_> = self.all_devices.iter().filter(|d| d.enabled).cloned().collect();
+        self.topology = if active.len() == self.all_devices.len() {
+            "auto".into()
+        } else {
+            "custom".into()
+        };
+        self.stage_map = assign_live_stages(&active);
+        self.active_devices = active;
+        Ok(serde_json::json!({
+            "topology": self.topology,
+            "all_devices": self.all_devices,
             "active_devices": self.active_devices,
             "stage_map": self.stage_map,
         }))

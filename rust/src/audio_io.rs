@@ -15,6 +15,8 @@ pub struct VirtualAudioConfig {
     pub output_gain_db: f32,
     pub stereo_mirror: bool,
     pub muted: bool,
+    #[serde(default)]
+    pub monitor_enabled: bool,
 }
 
 impl Default for VirtualAudioConfig {
@@ -26,6 +28,7 @@ impl Default for VirtualAudioConfig {
             output_gain_db: 0.0,
             stereo_mirror: true,
             muted: false,
+            monitor_enabled: false,
         }
     }
 }
@@ -134,6 +137,7 @@ impl AudioRouter {
         c.output_gain_db = cfg.output_gain_db.clamp(-36.0, 18.0);
         c.stereo_mirror = cfg.stereo_mirror;
         c.muted = cfg.muted;
+        c.monitor_enabled = cfg.monitor_enabled;
         c.clone()
     }
 
@@ -159,6 +163,7 @@ impl AudioRouter {
         &mut self,
         input_id: Option<usize>,
         output_id: Option<usize>,
+        monitor_output_id: Option<usize>,
         engine: Arc<Mutex<RvcLiveEngine>>,
     ) -> Result<serde_json::Value, String> {
         self.stop();
@@ -192,6 +197,12 @@ impl AudioRouter {
         let in_channels = in_cfg.channels() as usize;
         let out_channels = out_cfg.channels() as usize;
 
+        // Optional secondary monitor output device (headphones / speakers)
+        let mon_dev_opt = match monitor_output_id {
+            Some(idx) if Some(idx) != output_id => host.output_devices().ok().and_then(|mut it| it.nth(idx)),
+            _ => None,
+        };
+
         let running = self.running.clone();
         running.store(true, Ordering::SeqCst);
 
@@ -199,7 +210,10 @@ impl AudioRouter {
         let cfg_arc = self.config.clone();
         let handle = std::thread::spawn(move || {
             let queue = Arc::new(Mutex::new(VecDeque::<f32>::with_capacity(16384)));
+            let mon_queue = Arc::new(Mutex::new(VecDeque::<f32>::with_capacity(16384)));
             let in_q = queue.clone();
+            let in_mq = mon_queue.clone();
+            let has_mon = mon_dev_opt.is_some();
             let eng_in = engine.clone();
             let cfg_in = cfg_arc.clone();
             let acc = Arc::new(Mutex::new(Vec::<f32>::with_capacity(2048)));
@@ -221,6 +235,14 @@ impl AudioRouter {
                     while buf.len() >= blk_n {
                         let block: Vec<f32> = buf.drain(..blk_n).collect();
                         let processed = eng_in.lock().unwrap().process_block(&block).audio_out;
+                        if has_mon {
+                            let mut mq = in_mq.lock().unwrap();
+                            if mq.len() > max_q * 2 {
+                                let drop_n = mq.len() - max_q;
+                                mq.drain(..drop_n);
+                            }
+                            mq.extend(processed.iter().copied());
+                        }
                         let mut q = in_q.lock().unwrap();
                         if q.len() > max_q * 2 {
                             let drop_n = q.len() - max_q;
@@ -255,9 +277,39 @@ impl AudioRouter {
                 None,
             );
 
+            let mon_stream = mon_dev_opt.and_then(|mdev| {
+                let mcfg = mdev.default_output_config().ok()?;
+                let mch = mcfg.channels() as usize;
+                let mq = mon_queue.clone();
+                let cfg_m = cfg_arc.clone();
+                mdev.build_output_stream(
+                    &mcfg.into(),
+                    move |data: &mut [f32], _| {
+                        let (out_gain, mon_on) = {
+                            let c = cfg_m.lock().unwrap();
+                            (10.0f32.powf(c.output_gain_db / 20.0), c.monitor_enabled)
+                        };
+                        let mut q = mq.lock().unwrap();
+                        for frame in data.chunks_mut(mch.max(1)) {
+                            let raw_s = q.pop_front().unwrap_or(0.0);
+                            let s = if mon_on { (raw_s * out_gain).clamp(-1.0, 1.0) } else { 0.0 };
+                            for ch in frame.iter_mut() {
+                                *ch = s;
+                            }
+                        }
+                    },
+                    |_| {},
+                    None,
+                )
+                .ok()
+            });
+
             if let (Ok(is), Ok(os)) = (in_stream, out_stream) {
                 let _ = is.play();
                 let _ = os.play();
+                if let Some(ref ms) = mon_stream {
+                    let _ = ms.play();
+                }
                 while flag.load(Ordering::Relaxed) {
                     std::thread::sleep(std::time::Duration::from_millis(50));
                 }
@@ -324,9 +376,26 @@ pub fn open_vbcable_control_panel() -> Result<serde_json::Value, String> {
                 .join("vbcable")
                 .join("VBCABLE_ControlPanel.exe");
             if panel.is_file() {
-                std::process::Command::new(&panel)
-                    .spawn()
-                    .map_err(|e| format!("打开控制面板失败: {e}"))?;
+                #[cfg(target_os = "windows")]
+                {
+                    use std::os::windows::process::CommandExt;
+                    const CREATE_NO_WINDOW: u32 = 0x08000000;
+                    let script = format!(
+                        "Start-Process -FilePath '{}' -Verb RunAs",
+                        panel.display().to_string().replace('\'', "''")
+                    );
+                    std::process::Command::new("powershell")
+                        .args(["-NoProfile", "-Command", &script])
+                        .creation_flags(CREATE_NO_WINDOW)
+                        .spawn()
+                        .map_err(|e| format!("打开控制面板失败: {e}"))?;
+                }
+                #[cfg(not(target_os = "windows"))]
+                {
+                    std::process::Command::new(&panel)
+                        .spawn()
+                        .map_err(|e| format!("打开控制面板失败: {e}"))?;
+                }
                 return Ok(serde_json::json!({"status": "opened"}));
             }
         }

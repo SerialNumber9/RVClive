@@ -53,6 +53,7 @@ pub fn build_router(workspace: PathBuf, extra_hosts: Vec<String>) -> Router {
         .route("/api/health", get(health_handler))
         .route("/api/devices", get(devices_handler))
         .route("/api/devices/topology", post(set_topology_handler))
+        .route("/api/devices/toggle", post(toggle_device_handler))
         .route("/api/metrics", get(metrics_handler))
         .route("/api/vram-profile", get(vram_profile_handler))
         .route("/api/presets", get(presets_handler))
@@ -67,6 +68,9 @@ pub fn build_router(workspace: PathBuf, extra_hosts: Vec<String>) -> Router {
         .route("/api/audio/config", get(audio_config_get_handler).post(audio_config_set_handler))
         .route("/api/audio/install-driver", post(audio_install_driver_handler))
         .route("/api/audio/control-panel", post(audio_control_panel_handler))
+        .route("/api/app/logs", get(app_logs_handler))
+        .route("/api/app/open-workspace", post(app_open_workspace_handler))
+        .route("/api/app/check-update", get(app_check_update_handler))
         .route("/ws/stream", get(ws_stream_handler))
         .route("/api/train/plan", get(train_plan_handler))
         .route("/api/train/start", post(train_start_handler))
@@ -146,9 +150,26 @@ async fn devices_handler(State(state): State<Arc<AppState>>) -> Json<serde_json:
     let eng = state.engine.lock().unwrap();
     Json(serde_json::json!({
         "topology": eng.topology,
+        "all_devices": eng.all_devices,
         "active_devices": eng.active_devices,
         "stage_map": eng.stage_map,
     }))
+}
+
+#[derive(Deserialize)]
+struct ToggleDevicePayload {
+    device_id: String,
+}
+
+async fn toggle_device_handler(
+    State(state): State<Arc<AppState>>,
+    Json(payload): Json<ToggleDevicePayload>,
+) -> Response {
+    let mut eng = state.engine.lock().unwrap();
+    match eng.toggle_device(&payload.device_id) {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => (StatusCode::BAD_REQUEST, Json(serde_json::json!({"detail": e}))).into_response(),
+    }
 }
 
 #[derive(Deserialize)]
@@ -508,6 +529,7 @@ async fn audio_status_handler(State(state): State<Arc<AppState>>) -> Json<serde_
 struct AudioStartPayload {
     input_id: Option<usize>,
     output_id: Option<usize>,
+    monitor_output_id: Option<usize>,
 }
 
 async fn audio_start_handler(
@@ -522,7 +544,12 @@ async fn audio_start_handler(
             .into_response();
     }
     let eng = state.engine.clone();
-    match state.audio_router.lock().unwrap().start(p.input_id, p.output_id, eng) {
+    match state
+        .audio_router
+        .lock()
+        .unwrap()
+        .start(p.input_id, p.output_id, p.monitor_output_id, eng)
+    {
         Ok(v) => Json(v).into_response(),
         Err(e) => (StatusCode::BAD_REQUEST, Json(serde_json::json!({"detail": e}))).into_response(),
     }
@@ -556,4 +583,75 @@ async fn audio_control_panel_handler() -> Response {
         Ok(v) => Json(v).into_response(),
         Err(e) => (StatusCode::NOT_FOUND, Json(serde_json::json!({"detail": e}))).into_response(),
     }
+}
+
+async fn app_logs_handler(State(state): State<Arc<AppState>>) -> Json<serde_json::Value> {
+    let eng = state.engine.lock().unwrap();
+    let audio = state.audio_router.lock().unwrap().status();
+    let mut lines = vec![
+        format!("[INFO] RVC-Workbench v{VERSION} (Tauri v2 + Rust DSP/WASAPI)"),
+        format!("[INFO] Workspace: {}", state.workspace.display()),
+        format!("[INFO] Hardware Tier: {} ({} GB VRAM), Topology: {}", eng.profile.tier, eng.profile.vram_gb, eng.topology),
+        format!("[INFO] Audio Router: running={}, in={:?}, out={:?}", audio["running"], audio["input_device"], audio["output_device"]),
+    ];
+    let models_dir = state.workspace.join("models");
+    if let Ok(entries) = std::fs::read_dir(&models_dir) {
+        for e in entries.flatten() {
+            let log_p = e.path().join("worker.log");
+            if let Ok(txt) = std::fs::read_to_string(&log_p) {
+                if !txt.trim().is_empty() {
+                    lines.push(format!("--- worker.log ({}) ---", e.file_name().to_string_lossy()));
+                    lines.push(txt.chars().rev().take(1500).collect::<String>().chars().rev().collect());
+                }
+            }
+        }
+    }
+    Json(serde_json::json!({
+        "workspace": state.workspace.display().to_string(),
+        "version": VERSION,
+        "logs": lines.join("\n"),
+    }))
+}
+
+async fn app_open_workspace_handler(State(state): State<Arc<AppState>>) -> Json<serde_json::Value> {
+    let _ = std::fs::create_dir_all(&state.workspace);
+    #[cfg(target_os = "windows")]
+    {
+        let _ = std::process::Command::new("explorer")
+            .arg(&state.workspace)
+            .spawn();
+    }
+    Json(serde_json::json!({
+        "opened": state.workspace.display().to_string(),
+    }))
+}
+
+async fn app_check_update_handler() -> Json<serde_json::Value> {
+    let mut latest = None;
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        let cmd = "try { (Invoke-RestMethod -Uri 'https://api.github.com/repos/SerialNumber9/RVC-Workbench/releases/latest' -TimeoutSec 5).tag_name } catch { '' }";
+        if let Ok(out) = std::process::Command::new("powershell")
+            .args(["-NoProfile", "-Command", cmd])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+        {
+            let tag = String::from_utf8_lossy(&out.stdout).trim().to_string();
+            if !tag.is_empty() {
+                latest = Some(tag);
+            }
+        }
+    }
+    let has_update = latest
+        .as_deref()
+        .map(|t| t.trim_start_matches('v') != VERSION)
+        .unwrap_or(false);
+    Json(serde_json::json!({
+        "current": format!("v{VERSION}"),
+        "latest": latest,
+        "has_update": has_update,
+        "repo_url": "https://github.com/SerialNumber9/RVC-Workbench",
+    }))
 }
