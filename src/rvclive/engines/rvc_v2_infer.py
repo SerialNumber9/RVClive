@@ -67,6 +67,39 @@ def _f0_to_coarse(f0: np.ndarray, f0_min: float = 50.0, f0_max: float = 1100.0) 
     return np.rint(f0_mel).astype(np.int64)
 
 
+class _Replay:
+    """Capture one fixed shape per CUDA stage after eager kernel warmup."""
+
+    def __init__(self, enabled: bool):
+        self.enabled = enabled
+        self.steps = 0
+        self.graph = None
+
+    def __call__(self, fn, *args):
+        self.steps += 1
+        if not self.enabled or self.steps < 4:
+            return fn(*args)
+        import torch
+
+        if self.graph is None:
+            self.inputs = tuple(t.clone() for t in args)
+            try:
+                graph = torch.cuda.CUDAGraph()
+                with torch.cuda.graph(graph):
+                    self.output = fn(*self.inputs)
+                self.graph = graph
+            except RuntimeError as exc:
+                self.enabled = False
+                print(f"Graph unavailable, using eager mode: {exc}", file=sys.stderr)
+                return fn(*args)
+        if any(dst.shape != src.shape for dst, src in zip(self.inputs, args)):
+            return fn(*args)
+        for dst, src in zip(self.inputs, args):
+            dst.copy_(src)
+        self.graph.replay()
+        return self.output
+
+
 class RVCv2InferenceSession:
     """Full PyTorch GPU RVC v2 streaming inference session (ContentVec + FCPE + FAISS + HiFi-GAN)."""
 
@@ -144,6 +177,8 @@ class RVCv2InferenceSession:
             torch.backends.cudnn.benchmark = False
         self.io_sr = int(io_sample_rate)
         self.ctx_io = np.zeros(round(self.io_sr * 0.80), dtype=np.float32)
+        self.encode_graph = _Replay(self.is_half)
+        self.decode_graph = _Replay(self.is_half)
         self.floor = 0.00012
         self.fade_len = self.io_sr // 50
         fade = np.linspace(0.0, np.pi, self.fade_len, dtype=np.float32)
@@ -180,7 +215,7 @@ class RVCv2InferenceSession:
             np.clip(clean, -1, 1, out=clean)
             ctx_16k_t = torch.from_numpy(clean).to(self.device)
             feats_in = ctx_16k_t.unsqueeze(0).to(dtype=self.dtype)
-            feats = self.hubert(feats_in).last_hidden_state
+            feats = self.encode_graph(lambda x: self.hubert(x).last_hidden_state, feats_in)
             # Blend neighbours on the native 20 ms grid. A hard nearest match can
             # jump between unrelated vowels every frame.
             if self.index is not None:
@@ -218,7 +253,13 @@ class RVCv2InferenceSession:
             plen_t = torch.tensor([p_len], device=self.device, dtype=torch.long)
             sid = torch.tensor([0], device=self.device, dtype=torch.long)
 
-            audio_out = self.net_g.infer(feats, plen_t, pitch, nsff0, sid, tail_frames=26 + (100*n)//self.io_sr)
+            if n <= self.io_sr * 16 // 100:
+                audio_out = self.decode_graph(
+                    lambda *xs: self.net_g.infer(*xs, tail_frames=32),
+                    feats, plen_t, pitch, nsff0, sid,
+                )
+            else:
+                audio_out = self.net_g.infer(feats, plen_t, pitch, nsff0, sid)
             out_np = audio_out.squeeze().float().cpu().numpy()
 
         # Keep native 48 kHz output (only resample if model target_sr != io_sr)
@@ -227,11 +268,12 @@ class RVCv2InferenceSession:
         else:
             out_io = out_np.astype(np.float32)
 
-        # Leave 30 ms of right context for the vocoder. Search +/- 6 ms
+        # Leave right context for the vocoder. Search +/- 6 ms
         # around the nominal cut without accumulating clock drift.
         fl = self.fade_len
         radius = self.io_sr * 6 // 1000
-        start = len(out_io) - self.io_sr * 30 // 1000 - fl - n
+        right_ms = 22 if n == self.io_sr // 25 else 30
+        start = len(out_io) - self.io_sr * right_ms // 1000 - fl - n
         if start < radius:
             raise ValueError("Audio block exceeds inference context")
         offset = 0
@@ -286,7 +328,7 @@ def _serve_audio(args: argparse.Namespace, stdout: Any) -> None:
     session.floor = 10 ** (args.floor_db / 20)
     if args.live:
         # Compile kernels before accepting live speech. Clear the warmup context.
-        for _ in range(4):
+        for _ in range(7):
             session.process_block(np.full(args.block, 0.0002, dtype=np.float32))
         session.ctx_io.fill(0)
         session.prev_tail.fill(0)

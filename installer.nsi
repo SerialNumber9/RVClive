@@ -1,6 +1,6 @@
 Unicode true
 Name "RVClive"
-OutFile "dist\RVClive_0.3.0_x64-setup.exe"
+OutFile "dist\RVClive_0.3.1_x64-setup.exe"
 InstallDir "$LOCALAPPDATA\Programs\RVClive"
 RequestExecutionLevel user
 Icon "desktop\src-tauri\icons\icon.ico"
@@ -22,7 +22,7 @@ Section
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   CreateShortcut "$SMPROGRAMS\RVClive.lnk" "$INSTDIR\RVClive.exe"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\RVClive" "DisplayName" "RVClive"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\RVClive" "DisplayVersion" "0.3.0"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\RVClive" "DisplayVersion" "0.3.1"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\RVClive" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   IfSilent +2
   MessageBox MB_OK "Run setup-runtime.ps1 from the installation folder before first use. See README.zh-CN.md."

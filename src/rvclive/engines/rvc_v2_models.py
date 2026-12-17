@@ -36,9 +36,9 @@ def sequence_mask(length: torch.Tensor, max_length: Optional[int] = None) -> tor
 
 @torch.jit.script
 def fused_add_tanh_sigmoid_multiply(
-    input_a: torch.Tensor, input_b: torch.Tensor, n_channels: torch.Tensor
+    input_a: torch.Tensor, input_b: torch.Tensor, n_channels: int
 ) -> torch.Tensor:
-    n_channels_int = n_channels[0]
+    n_channels_int = n_channels
     in_act = input_a + input_b
     t_act = torch.tanh(in_act[:, :n_channels_int, :])
     s_act = torch.sigmoid(in_act[:, n_channels_int:, :])
@@ -223,7 +223,7 @@ class WN(nn.Module):
 
     def forward(self, x: torch.Tensor, x_mask: torch.Tensor, g: Optional[torch.Tensor] = None) -> torch.Tensor:
         output = torch.zeros_like(x)
-        n_ch = torch.IntTensor([self.hidden_channels])
+        n_ch = self.hidden_channels
         g = self.cond_layer(g) if g is not None else None
         for i in range(self.n_layers):
             x_in = self.in_layers[i](x)

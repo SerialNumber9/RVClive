@@ -281,7 +281,7 @@ impl AudioRouter {
             .and_then(|d| d.default_output_config().ok())
             .map(|c| c.sample_rate().0 as usize);
         let config = engine.lock().unwrap().config.clone();
-        let ms = ((config.block_ms + 10) / 20 * 20).clamp(60, 160);
+        let ms = ((config.block_ms + 10) / 20 * 20).clamp(40, 160);
         let count = input_rate * ms / 1000;
         let pad = self.get_config().buffer_ms.clamp(10, 120) as usize;
         let mut cmd = Command::new(runtime(&workspace));
@@ -680,6 +680,10 @@ fn wasapi_live() {
         .unwrap();
     let mut router = AudioRouter::new();
     router.config.lock().unwrap().input_gain_db = -18.;
+    router.config.lock().unwrap().buffer_ms = std::env::var("RVCLIVE_TEST_PAD")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(40);
     let mut cfg = crate::engine::LiveStreamConfig::default();
     cfg.pitch_shift = model.recommended_pitch;
     cfg.block_ms = std::env::var("RVCLIVE_TEST_MS")

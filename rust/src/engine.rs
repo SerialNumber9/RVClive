@@ -55,6 +55,11 @@ pub fn live_presets() -> serde_json::Value {
             "block_ms": 80, "context_ms": 160, "sola_overlap_ms": 20, "sola_search_ms": 10,
             "vad_threshold_db": -40.0, "index_rate": 0.30, "ema_alpha": 0.35, "f0_method": "fcpe", "protect": 0.22
         },
+        "live_graph": {
+            "label": "CUDA 低延迟（40 ms）",
+            "block_ms": 40, "context_ms": 800, "sola_overlap_ms": 20, "sola_search_ms": 6,
+            "vad_threshold_db": -78.0, "index_rate": 0.22, "ema_alpha": 0.45, "f0_method": "fcpe", "protect": 0.30
+        },
         "live_ultra_low": {
             "label": "极限低延迟（60ms 切片）",
             "block_ms": 60, "context_ms": 120, "sola_overlap_ms": 15, "sola_search_ms": 8,

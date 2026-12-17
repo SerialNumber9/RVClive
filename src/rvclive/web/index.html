@@ -255,7 +255,7 @@
           <div class="brand-dot">R</div>
           <span>RVClive</span>
         </div>
-        <span class="ver-pill" id="verPill">v0.3.0</span>
+        <span class="ver-pill" id="verPill">v0.3.1</span>
       </div>
 
       <nav class="nav">
@@ -360,9 +360,10 @@
                 <div class="field">
                   <label>直播预设</label>
                   <select id="presetSelect">
+                    <option value="live_graph" selected>CUDA 低延迟（40 ms 切片）</option>
                     <option value="live_balanced">直播均衡（80 ms 切片）</option>
 
-                    <option value="live_ultra_low">极限低延迟（60 ms 切片）</option>
+                    <option value="live_ultra_low">低延迟（60 ms 切片）</option>
                   </select>
                 </div>
                 <div class="field">
@@ -446,8 +447,8 @@
                 <div class="field">
                   <label>虚拟声卡缓冲 (ms)</label>
                   <select id="audioBufMs" onchange="saveAudioCfg()">
-                    <option value="20">20 ms（极低延迟）</option>
-                    <option value="40" selected>40 ms（推荐）</option>
+                    <option value="20" selected>20 ms（极低延迟）</option>
+                    <option value="40">40 ms（推荐）</option>
                     <option value="80">80 ms（抗抖动）</option>
                     <option value="120">120 ms（稳态）</option>
                   </select>
@@ -648,13 +649,13 @@
                   <tr><th>参数 / 功能</th><th>作用说明</th><th>推荐设置</th></tr>
                 </thead>
                 <tbody>
-                  <tr><td>直播预设</td><td>一键配置切片时长、上下文窗口与 SOLA 拼接参数</td><td>日常选「直播均衡 (80ms)」，追求极限延迟选「60ms」</td></tr>
+                  <tr><td>直播预设</td><td>选择音频分块时长</td><td>默认 40 ms，出现丢块可切换到 80 ms</td></tr>
                   <tr><td>升降调 (半音)</td><td>调整目标声线音高（±12 为一个八度）</td><td>男变女 +12，女变男 -12，同性别微调 -2 ~ +2</td></tr>
                   <tr><td>弱音保护门限 (dB)</td><td>低于门限的静音/键盘声直接旁路，避免 GPU 空转和杂音</td><td>安静环境 -42 dB，环境较吵调高至 -35 dB</td></tr>
                   <tr><td>index_rate</td><td>FAISS 特征检索权重；越高越像目标音色，越低越清晰自然</td><td>默认 0.22，可按音色微调</td></tr>
                   <tr><td>弱音保护</td><td>降低停顿期间的背景噪声</td><td>建议保持开启</td></tr>
                   <tr><td>输入 / 输出增益</td><td>实时调节麦克风采集音量与虚拟声卡输出音量（免重启生效）</td><td>输入默认 -18 dB，按麦克风音量微调</td></tr>
-                  <tr><td>虚拟声卡缓冲 (ms)</td><td>输出端抖动缓冲；越小延迟越低，越大越抗卡顿爆音</td><td>40 ms（爆音时调至 80 ms）</td></tr>
+                  <tr><td>虚拟声卡缓冲 (ms)</td><td>输出端抖动缓冲；越小延迟越低，越大越抗卡顿爆音</td><td>20 ms（欠载时调至 40 或 80 ms）</td></tr>
                   <tr><td>耳机返听开关</td><td>在输出到虚拟麦克风的同时，同步监听自己的变声效果</td><td>调音时开启，正常直播可随时关闭</td></tr>
                   <tr><td>L1 热音素缓存</td><td>弹性显存上限（思路来自 Strata），缓存高频音素减少检索耗时</td><td>8 GB 显存建议 128 MB</td></tr>
                   <tr><td>异构设备池</td><td>独立开关独显 (CUDA)、集显 (DirectML) 与 CPU 参与分块计算</td><td>默认全开；打游戏时可关闭独显仅用集显+CPU</td></tr>
@@ -672,7 +673,7 @@
                   <span class="card-hint">AGPL-3.0 开源软件</span>
                 </div>
                 <div class="kv-list" style="margin-bottom:14px;">
-                  <div class="kv-item"><span class="kv-key">当前版本</span><span class="kv-val" id="setVer">v0.3.0</span></div>
+                  <div class="kv-item"><span class="kv-key">当前版本</span><span class="kv-val" id="setVer">v0.3.1</span></div>
                   <div class="kv-item"><span class="kv-key">工作区目录</span><span class="kv-val" id="setWs" style="max-width:240px;overflow:hidden;text-overflow:ellipsis;">--</span></div>
                   <div class="kv-item"><span class="kv-key">更新状态</span><span class="kv-val" id="updateStatus">未检查</span></div>
                 </div>
@@ -838,7 +839,7 @@
         fetch('/api/metrics').then(r => r.json()),
       ]);
       const live = vp.live || {};
-      document.getElementById('verPill').textContent = 'v' + (health.version || '0.3.0');
+      document.getElementById('verPill').textContent = 'v' + (health.version || '0.3.1');
       document.getElementById('tierBadge').textContent = live.tier || 'cpu';
       document.getElementById('gpuMeta').textContent = `${String(live.device || 'cpu').toUpperCase()} · ${live.vram_gb ?? 0} GB VRAM`;
       const isTrain = health.active_mode === 'training';
