@@ -7,7 +7,7 @@
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey.svg)](#optional-hardware-extras)
 [![Tech](https://img.shields.io/badge/Tauri%20v2-Rust%20%2B%20Python-orange.svg)](desktop/src-tauri/Cargo.toml)
-[![Version](https://img.shields.io/badge/Version-0.1.0--alpha.1-amber.svg)](pyproject.toml)
+[![Release](https://img.shields.io/badge/Release-v0.1.0--alpha.1-f59e0b.svg)](https://github.com/SerialNumber9/RVC-Workbench/releases/tag/v0.1.0-alpha.1)
 
 **English** | [简体中文](README.zh-CN.md)
 
@@ -34,10 +34,18 @@ RVC-Workbench separates **real-time live voice conversion** from **isolated offl
    - **Live Elastic VRAM (`core/strata_live.py`)**: Inspired by Strata, computes dynamic VRAM budgets (`compute_live_budget`), maintains an L1 `HotPhonemeCache` to skip redundant FAISS lookups, and supports `IdleUnloadMonitor` for automatic idle release.
    - **Isolated Low-VRAM Training (`training/`)**: Runs in an isolated subprocess (`OfflineTrainer`) with strict live/train VRAM mutual exclusion, dynamic VRAM planner (`--reserve-mb` OS/display headroom), and `PinnedDatasetArena` (`np.memmap` disk spill for large datasets).
 
-4. **FAISS Index Compression & Local Registry**
-   - One-click `SQ8` / `IVF-PQ` index compression (`engines/faiss_compress.py`) and local SQLite model registry (`storage/registry.py`).
+4. **Native Desktop App, Virtual Soundcard & Local Registry**
+   - **Tauri v2 Frameless Desktop UI**: Clean `#FFFFFF` light interface with built-in Usage Guide, live logs viewer, and GitHub update checker.
+   - **Built-in Rust WASAPI Audio Router (`rust/src/audio_io.py` / `audio_io.rs`)**: Real-time microphone-to-virtual-cable routing, live input/output gain & buffer controls, independent headphone monitor toggle, and one-click bundled VB-Cable driver & control panel support.
+   - **FAISS Index Compression & Local Registry**: One-click `SQ8` / `IVF-PQ` index compression (`engines/faiss_compress.py`) and local model registry (`storage/registry.py`).
 
 ## Quick Start
+
+### Option 1: Windows Desktop Installer (Recommended)
+
+Download `RVC-Workbench_0.1.0-alpha.1_x64-setup.exe` from [GitHub Releases](https://github.com/SerialNumber9/RVC-Workbench/releases/tag/v0.1.0-alpha.1) and run the NSIS installer (no admin rights required).
+
+### Option 2: Python CLI / Developer Mode
 
 ```bash
 pip install -e .

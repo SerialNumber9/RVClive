@@ -7,7 +7,7 @@
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey.svg)](#硬件可选依赖)
 [![Tech](https://img.shields.io/badge/Tauri%20v2-Rust%20%2B%20Python-orange.svg)](desktop/src-tauri/Cargo.toml)
-[![Version](https://img.shields.io/badge/Version-0.1.0--alpha.1-amber.svg)](pyproject.toml)
+[![Release](https://img.shields.io/badge/Release-v0.1.0--alpha.1-f59e0b.svg)](https://github.com/SerialNumber9/RVC-Workbench/releases/tag/v0.1.0-alpha.1)
 
 [English](README.md) | **简体中文**
 
@@ -34,10 +34,18 @@ RVC-Workbench 将**实时直播变声**与**隔离式离线训练**彻底解耦�
    - **直播弹性显存（`core/strata_live.py`）**：动态计算直播显存预算（`compute_live_budget`），内置 `HotPhonemeCache` 一级热音素缓存减少 FAISS 重复检索，支持 `IdleUnloadMonitor` 空闲自动卸载。
    - **低显存隔离训练（`training/`）**：通过独立子进程（`OfflineTrainer`）运行离线训练，与直播模式严格互斥；集成显存规划器（`--reserve-mb` 预留系统/桌面显存）与 `PinnedDatasetArena`（超大规模数据集自动 `np.memmap` 溢写磁盘）。
 
-4. **FAISS 索引压缩与本地模型库**
-   - 内置 `SQ8 / IVF-PQ` 一键索引压缩（`engines/faiss_compress.py`）与本地 SQLite 模型资产库（`storage/registry.py`）。
+4. **原生桌面端、内置虚拟声卡路由与本地模型库**
+   - **Tauri v2 无边框浅色桌面端**：极简 `#FFFFFF` 界面，内置使用说明、全参数详解、实时日志查看与一键检查更新。
+   - **Rust 原生 WASAPI 音频路由（`rust/src/audio_io.rs`）**：支持物理麦克风直通虚拟声卡、实时输入/输出增益与缓冲调节、独立开关控制的耳机返听输出，以及随包内置 VB-Cable 驱动与控制面板支持。
+   - **FAISS 索引压缩与本地模型库**：内置 `SQ8 / IVF-PQ` 一键索引压缩（`engines/faiss_compress.py`）与本地模型资产库（`storage/registry.py`）。
 
 ## 快速开始
+
+### 方式一：Windows 桌面端安装包（推荐）
+
+前往 [GitHub Releases](https://github.com/SerialNumber9/RVC-Workbench/releases/tag/v0.1.0-alpha.1) 下载 `RVC-Workbench_0.1.0-alpha.1_x64-setup.exe` 一键安装（免管理员权限）。
+
+### 方式二：Python CLI / 开发模式
 
 ```bash
 pip install -e .
