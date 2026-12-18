@@ -2,6 +2,7 @@
 import unittest
 
 import numpy as np
+from scipy.signal import butter, sosfilt
 
 from rvclive.engines.rvc_v2_infer import _air_mask, _render_air
 
@@ -17,13 +18,14 @@ class BreathTests(unittest.TestCase):
         self.assertGreater(mask[5:30].mean(), 0.95)
         self.assertLess(mask[45:70].max(), 0.01)
 
-    def test_silent_and_noisy_blocks(self):
-        rng = np.random.default_rng(42)
+    def test_continuous_air_across_cuts(self):
+        sos = butter(2, [190, 9500], btype="bandpass", fs=48000, output="sos")
+        source = np.random.default_rng(42).standard_normal(48000, dtype=np.float32)
+        reference = sosfilt(sos, source)
         for ms in (40, 80, 160):
-            silence = np.zeros(48 * (ms + 20), np.float32)
-            self.assertFalse(_render_air(silence, silence, 480, rng).any())
-            noise = rng.standard_normal(len(silence), dtype=np.float32)
-            out = _render_air(noise, noise, 480, rng)
-            self.assertEqual(out.shape, silence.shape)
-            self.assertTrue(np.isfinite(out).all())
-            self.assertLess(abs(np.corrcoef(noise, out)[0, 1]), 0.15)
+            n = 48 * ms
+            silence = np.zeros(2 * n, dtype=np.float32)
+            self.assertFalse(_render_air(silence, n, n, sos).any())
+            for start in range(9600, len(source) - n, n):
+                block = _render_air(source, start, n, sos)
+                np.testing.assert_allclose(block, reference[start:start+n], atol=1e-6)

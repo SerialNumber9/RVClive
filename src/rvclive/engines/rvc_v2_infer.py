@@ -15,9 +15,9 @@ import sys
 from typing import Any
 
 import numpy as np
-from scipy.signal import resample_poly
+from scipy.signal import butter, resample_poly, sosfilt
 from scipy.fft import rfft, irfft
-from scipy.ndimage import maximum_filter1d, uniform_filter1d
+from scipy.ndimage import maximum_filter1d, median_filter, uniform_filter1d
 
 
 def inspect_rvc_checkpoint(pth_path: str | Path) -> dict[str, Any]:
@@ -76,35 +76,18 @@ def _air_mask(clean: np.ndarray, f0: np.ndarray) -> np.ndarray:
     corr = irfft(np.abs(rfft(frames, 1280)) ** 2)
     strength = corr[:, 32:268].max(axis=1) / np.maximum(corr[:, 0], 1e-8)
     # FCPE can hallucinate a note on an inhale. Require periodic evidence too.
-    limit = np.where(f0 > 0, 0.53, 0.68)
-    voiced = np.clip((strength - limit + 0.18) / 0.18, 0, 1)
-    # Protect consonants and transitions near a voiced syllable.
+    # One high correlation peak in wind noise must not open the voiced path.
+    strength = median_filter(strength, size=5, mode="nearest")
+    threshold = np.where(f0 > 0, 0.43, 0.51)
+    voiced = np.clip((strength - threshold) / 0.15, 0, 1)
     guard = maximum_filter1d(voiced, 5, mode="nearest")
     return uniform_filter1d(1 - guard, 5, mode="nearest").astype(np.float32)
 
 
-def _render_air(mic, model, hop, rng):
-    """Noise vocoder with broad spectral envelopes, no dry speech passthrough."""
-    width = 2 * hop
-    window = np.hanning(width).astype(np.float32)
-
-    def envelope(signal):
-        frames = np.lib.stride_tricks.sliding_window_view(np.pad(signal, hop), width)[::hop]
-        # Smooth across roughly 750 Hz to remove individual harmonics.
-        bands = uniform_filter1d(np.abs(rfft(frames * window)), 15, axis=1)
-        return bands / np.maximum(bands.max(axis=1, keepdims=True), 1e-7)
-
-    source = envelope(mic)
-    target = envelope(model)
-    shape = source ** 0.6 * (0.04 + target) ** 0.4
-    shape[:, :3] = 0
-    noise = rng.standard_normal((len(shape), width), dtype=np.float32)
-    frames = irfft(rfft(noise) * shape)
-    frames /= np.maximum(frames.std(axis=1, keepdims=True), 1e-6)
-    air = np.zeros(len(mic) + width, dtype=np.float32)
-    for i, frame in enumerate(frames):
-        air[i * hop:i * hop + width] += frame * window
-    return air[hop:hop + len(mic)]
+def _render_air(context, start, count, sos):
+    """Preserve air turbulence on a fixed timeline. Warm the filter before the cut."""
+    warm = min(start, 4800)
+    return sosfilt(sos, context[start - warm:start + count])[warm:].astype(np.float32)
 
 
 class _Replay:
@@ -229,7 +212,7 @@ class RVCv2InferenceSession:
         self.ctx_io = np.zeros(round(self.io_sr * 0.80), dtype=np.float32)
         self.encode_graph = _Replay(self.is_half)
         self.decode_graph = _Replay(self.is_half)
-        self.air_rng = np.random.default_rng()
+        self.air_filter = butter(2, [190, 9500], btype="bandpass", fs=self.io_sr, output="sos")
         self.floor = 0.00012
         self.fade_len = self.io_sr // 50
         fade = np.linspace(0.0, np.pi, self.fade_len, dtype=np.float32)
@@ -282,7 +265,6 @@ class RVCv2InferenceSession:
             f0_np = np.pad(f0_np, (0, max(0, p_len - len(f0_np))))[:p_len]
 
             # Suppress isolated octave errors without quantizing sustained pitch.
-            from scipy.ndimage import median_filter
             f0_np = median_filter(f0_np, size=3, mode="nearest")
             air = _air_mask(clean, f0_np)
             f0_np[air > 0.65] = 0
@@ -357,18 +339,22 @@ class RVCv2InferenceSession:
         gain = balance * gate
         samples = np.arange(len(segment))
         segment *= np.interp(samples, centers, gain)
-        # Only synthesize the air component where the microphone is aperiodic.
-        # Use the same SOLA offset and gate as speech so neither drifts nor leaks.
-        mix = np.interp((ref_pos + samples) / (2 * hop), np.arange(len(air)), air)
-        if mix.max() > 0.01:
-            mic = self.ctx_io[ref_pos:ref_pos + len(segment)]
-            breath = _render_air(mic, segment, 2 * hop, self.air_rng)
-            volume = np.minimum(0.32 * target, 12 * rms) * gate
-            breath *= np.interp(samples, centers, volume)
-            segment += mix * (breath - segment)
         segment[:fl] = self.prev_tail * self.fade_out + segment[:fl] * self.fade_in
         self.prev_tail[:] = segment[n:]
         chunk = segment[:n]
+
+        # SOLA's variable offset and overlap apply only to the neural waveform.
+        # Air must advance exactly n samples, with no periodic overlap gain dip.
+        fixed = ref_pos - offset
+        times = (fixed + samples[:n]) / (2 * hop)
+        mix = np.interp(times, np.arange(len(air)), air)
+        if mix.max() > 0.01:
+            breath = _render_air(self.ctx_io, fixed, n, self.air_filter)
+            level = np.interp(samples[:n] - offset, centers, rms)
+            # Preserve dynamics; never normalize quiet background noise to speech level.
+            soft_gate = np.clip((level - self.floor) / max(3 * self.floor, 1e-6), 0, 1)
+            breath *= soft_gate * np.minimum(10.0, 0.035 / np.maximum(level, 1e-6))
+            chunk += mix * (breath - chunk)
         return np.tanh(chunk).astype(np.float32)
 
 
