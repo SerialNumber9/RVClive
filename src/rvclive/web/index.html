@@ -1116,6 +1116,16 @@
       loadOverview();
     };
 
+    function renderAudioStatus(st) {
+      const dot = document.getElementById('audioStatusDot');
+      const ready = st.running && st.live?.ready;
+      dot.style.background = !st.running ? '#d1d5db' : ready ? '#10b981' : '#ef4444';
+      dot.style.boxShadow = !st.running ? 'none' : ready
+        ? '0 0 8px rgba(16,185,129,0.75)' : '0 0 8px rgba(239,68,68,0.75)';
+      document.getElementById('audioStatusHint').textContent = st.running
+        ? (ready ? '变声运行中' : '模型预热中') : (st.live?.error || '未启动');
+    }
+
     async function loadAudioDevices() {
       try {
         const [devs, st] = await Promise.all([
@@ -1155,6 +1165,10 @@
         ).join('') || '<option value="">未检测到耳机/扬声器</option>';
 
         let audioRunning = !!st.running;
+        if (audioRunning && !window.__audioRunning && Number.isFinite(st.pitch_shift)) {
+          document.getElementById('pitchShift').value = st.pitch_shift;
+          document.getElementById('audioBufMs').value = st.config.buffer_ms;
+        }
         window.__audioRunning = audioRunning;
         const tBtn = document.getElementById('audioToggleBtn');
         if (audioRunning) {
@@ -1164,15 +1178,7 @@
           tBtn.textContent = '启动变声直通';
           tBtn.className = 'btn btn-primary';
         }
-        const dot = document.getElementById('audioStatusDot');
-        if (st.running) {
-          dot.style.background = '#10b981';
-          dot.style.boxShadow = '0 0 8px rgba(16,185,129,0.75)';
-        } else {
-          dot.style.background = '#d1d5db';
-          dot.style.boxShadow = 'none';
-        }
-        document.getElementById('audioStatusHint').textContent = st.running ? (st.live?.ready ? '变声运行中' : '模型预热中') : (st.live?.error || '未启动');
+        renderAudioStatus(st);
         if (st.config) {
           document.getElementById('monitorToggle').checked = !!st.config.monitor_enabled;
         }
@@ -1325,17 +1331,15 @@
     }
 
     loadOverview();
-    loadAudioDevices();
-    loadModels();
+    loadModels().finally(loadAudioDevices);
     loadEnvCheck();
     loadSystemLoad();
     setInterval(async () => {
       await loadSystemLoad();
-      if (window.__audioRunning) {
-        await loadOverview();
-        const status = await fetch('/api/audio/status').then(r=>r.json());
-        if (!status.running) await loadAudioDevices();
-      }
+      const status = await fetch('/api/audio/status').then(r=>r.json());
+      if (!!status.running !== !!window.__audioRunning) await loadAudioDevices();
+      else renderAudioStatus(status);
+      if (status.running) await loadOverview();
     }, 2000);
   </script>
 </body>

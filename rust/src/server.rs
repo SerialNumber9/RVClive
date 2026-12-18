@@ -618,7 +618,9 @@ async fn audio_devices_handler() -> Json<serde_json::Value> {
 }
 
 async fn audio_status_handler(State(state): State<Arc<AppState>>) -> Json<serde_json::Value> {
-    Json(state.audio_router.lock().unwrap().status())
+    let mut status = state.audio_router.lock().unwrap().status();
+    status["pitch_shift"] = state.engine.lock().unwrap().config.pitch_shift.into();
+    Json(status)
 }
 
 #[derive(Deserialize)]
