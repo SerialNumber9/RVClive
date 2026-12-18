@@ -9,6 +9,7 @@ use std::time::Instant;
 #[derive(Default, Serialize)]
 struct LiveStats {
     ready: bool,
+    index_bytes: Option<u64>,
     blocks: u64,
     dropped: u64,
     underruns: u64,
@@ -227,6 +228,27 @@ impl AudioRouter {
         })
     }
 
+    pub fn memory(&self) -> serde_json::Value {
+        if !self.running.load(Ordering::Relaxed) {
+            return serde_json::Value::Null;
+        }
+        #[cfg(windows)]
+        let resident = self.child.as_ref().and_then(|child| {
+            use std::os::windows::io::AsRawHandle;
+            use windows::Win32::Foundation::HANDLE;
+            use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
+            let mut info = PROCESS_MEMORY_COUNTERS::default();
+            // The router owns the child handle for the entire query.
+            let size = std::mem::size_of_val(&info) as u32;
+            unsafe { GetProcessMemoryInfo(HANDLE(child.as_raw_handle()), &mut info, size) }.ok()?;
+            Some(info.WorkingSetSize)
+        });
+        #[cfg(not(windows))]
+        let resident: Option<usize> = None;
+        let stats = self.stats.lock().unwrap();
+        serde_json::json!({"resident_bytes":resident,"index_bytes":stats.index_bytes,"ready":stats.ready})
+    }
+
     pub fn stop(&mut self) {
         self.running.store(false, Ordering::SeqCst);
         if let Some(mut child) = self.child.take() {
@@ -311,6 +333,7 @@ impl AudioRouter {
                 "-m",
                 "rvclive.engines.rvc_v2_infer",
                 "--live",
+                "--report-memory",
                 "--model",
                 &model.model_path,
                 "--block",
@@ -361,7 +384,11 @@ impl AudioRouter {
                 let mut header = [0; 4];
                 rx.read_exact(&mut header)
                     .map_err(|_| "模型加载失败，请查看 inference.log".to_string())?;
-                if &header != b"RVC1" {
+                if &header == b"RVC2" {
+                    let mut bytes = [0; 8];
+                    rx.read_exact(&mut bytes).map_err(|e| e.to_string())?;
+                    stats.lock().unwrap().index_bytes = Some(u64::from_le_bytes(bytes));
+                } else if &header != b"RVC1" {
                     return Err("Invalid worker handshake".into());
                 }
                 let queue = Arc::new(Mutex::new(VecDeque::with_capacity(output_rate)));

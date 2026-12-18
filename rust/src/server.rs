@@ -845,11 +845,74 @@ async fn browse(Json(p): Json<serde_json::Value>) -> Json<serde_json::Value> {
         .ok()
         .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
         .unwrap_or_default();
-    let name = std::path::Path::new(&path)
-        .file_stem()
-        .and_then(|n| n.to_str());
-    Json(serde_json::json!({"path":path,"suggested_name":name}))
+    Json(model_selection(std::path::Path::new(&path)))
 }
+
+fn checkpoint_name(stem: &str) -> &str {
+    let Some((prefix, steps)) = stem.rsplit_once("_s") else { return stem };
+    let Some((base, epochs)) = prefix.rsplit_once("_e") else { return stem };
+    if !base.is_empty() && [steps, epochs].iter().all(|n| !n.is_empty() && n.bytes().all(|c| c.is_ascii_digit())) {
+        base
+    } else {
+        stem
+    }
+}
+
+fn model_selection(path: &std::path::Path) -> serde_json::Value {
+    let name = path.file_stem().and_then(|s| s.to_str()).unwrap_or_default();
+    let is_model = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("pth"));
+    let ext = if is_model { "index" } else { "pth" };
+    let mut exact = Vec::new();
+    let mut fallback = Vec::new();
+    if let Some(dir) = path.parent().filter(|_| path.is_file()) {
+        for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let file = entry.path();
+            if !file.extension().is_some_and(|e| e.eq_ignore_ascii_case(ext)) || !file.is_file() {
+                continue;
+            }
+            let Some(stem) = file.file_stem().and_then(|s| s.to_str()) else { continue };
+            if stem.eq_ignore_ascii_case(name) {
+                exact.push(file);
+            } else if (is_model && checkpoint_name(name).eq_ignore_ascii_case(stem))
+                || (!is_model && checkpoint_name(stem).eq_ignore_ascii_case(name)) {
+                fallback.push(file);
+            }
+        }
+    }
+    let candidates = if exact.is_empty() { fallback } else { exact };
+    let paired = if candidates.len() == 1 { candidates.first() } else { None };
+    let suggested = if is_model { Some(name) } else {
+        paired.and_then(|f| f.file_stem()?.to_str())
+    };
+    serde_json::json!({"path":path, "suggested_name":suggested, "paired_path":paired,
+        "ambiguous":candidates.len()>1})
+}
+
+#[cfg(test)]
+#[test]
+fn model_selection_pairs() {
+    let dir = std::env::temp_dir().join(format!("rvclive-pair-{}", std::process::id()));
+    std::fs::create_dir(&dir).unwrap();
+    let touch = |name: &str| {
+        let p = dir.join(name);
+        std::fs::write(&p, b"").unwrap();
+        p
+    };
+    let idx = touch("测试.a.INDEX");
+    touch("other.pth");
+    assert!(model_selection(&idx)["paired_path"].is_null());
+    let trained = touch("测试.a_e500_s13000.pth");
+    assert_eq!(model_selection(&idx)["paired_path"], serde_json::json!(trained));
+    assert_eq!(model_selection(&trained)["paired_path"], serde_json::json!(idx));
+    touch("测试.a_e501_s13100.pth");
+    assert_eq!(model_selection(&idx)["ambiguous"], true);
+    assert!(model_selection(&idx)["paired_path"].is_null());
+    let exact = touch("测试.a.pth");
+    assert_eq!(model_selection(&idx)["paired_path"], serde_json::json!(exact));
+    assert_eq!(model_selection(&exact)["paired_path"], serde_json::json!(idx));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 async fn env_status(State(state): State<Arc<AppState>>) -> Json<serde_json::Value> {
     let ok = crate::audio_io::runtime_ready(&state.workspace)
         && crate::audio_io::sources()
@@ -861,5 +924,7 @@ async fn env_status(State(state): State<Arc<AppState>>) -> Json<serde_json::Valu
 }
 async fn system_load(State(state): State<Arc<AppState>>) -> Json<serde_json::Value> {
     let devices = state.engine.lock().unwrap().all_devices.clone();
-    Json(state.monitor.view(&devices))
+    let mut view = state.monitor.view(&devices);
+    view["inference"] = state.audio_router.lock().unwrap().memory();
+    Json(view)
 }

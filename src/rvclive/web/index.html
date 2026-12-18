@@ -969,24 +969,24 @@
         body: JSON.stringify({ kind }),
       }).then(r => r.json());
       if (!res.path) return;
-      if (kind === 'pth') {
-        document.getElementById('impPth').value = res.path;
-        if (!document.getElementById('impName').value && res.suggested_name) {
-          document.getElementById('impName').value = res.suggested_name;
-        }
-        if (res.paired_path) {
-          document.getElementById('impIdx').value = res.paired_path;
-          toast('已自动配对同目录 .index 索引文件');
-        }
+      const model = document.getElementById('impPth');
+      const index = document.getElementById('impIdx');
+      const name = document.getElementById('impName');
+      const chosen = kind === 'pth' ? model : index;
+      const other = kind === 'pth' ? index : model;
+      const replacingPair = chosen.value === chosen.dataset.auto;
+      chosen.value = res.path;
+      delete chosen.dataset.auto;
+      if (res.paired_path) {
+        other.value = other.dataset.auto = res.paired_path;
+        toast('已自动配对同目录 ' + (kind === 'pth' ? '.index 索引' : '.pth 模型'));
       } else {
-        document.getElementById('impIdx').value = res.path;
-        if (res.paired_path) {
-          document.getElementById('impPth').value = res.paired_path;
-          if (!document.getElementById('impName').value && res.suggested_name) {
-            document.getElementById('impName').value = res.suggested_name;
-          }
-          toast('已自动配对同目录 .pth 模型文件');
-        }
+        if (replacingPair || other.value === other.dataset.auto || res.ambiguous) other.value = '';
+        delete other.dataset.auto;
+        if (res.ambiguous) toast('发现多个匹配文件，请手动选择');
+      }
+      if (!name.value || name.value === name.dataset.auto) {
+        name.value = name.dataset.auto = res.suggested_name || '';
       }
     }
 
@@ -1285,6 +1285,12 @@
           const name = cpu ? 'CPU' : label + ' · ' + u.name.replace(/^(NVIDIA GeForce |AMD |Intel\(R\) )/i,'').replace(/ Laptop GPU$|\(TM\)/gi,'');
           const pct = Number.isFinite(u.load_pct) ? u.load_pct.toFixed(1)+'%' : '—';
           const rows = [[cpu ? '内存' : '专用显存',capacity(u.used_mb,u.total_mb)]];
+          if (cpu) {
+            const worker = data.inference;
+            const mib = bytes => Number.isFinite(bytes) ? (bytes / 1048576).toFixed(1) + ' MiB' : '—';
+            rows.push(['推理进程驻留', worker ? mib(worker.resident_bytes) : '未运行']);
+            rows.push(['FAISS 加载增量', !worker ? '—' : worker.ready ? mib(worker.index_bytes) : '加载中']);
+          }
           if (!cpu) rows.push(['共享内存',capacity(u.shared_mb,u.shared_total_mb)]);
           details.set(u.id,['整机负载 '+pct,...rows.map(r=>r.join(' '))].join(' · '));
           return `<div class="unit ${u.enabled?'':'off'}">

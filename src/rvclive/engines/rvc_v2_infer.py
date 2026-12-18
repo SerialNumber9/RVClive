@@ -163,10 +163,15 @@ class RVCv2InferenceSession:
         # Keep retrieval on the CPU. IVF searches avoid a second copy of the
         # complete training set in VRAM and cap query memory at eight neighbours.
         self.index = None
+        self.index_bytes = 0
         if self.index_path and self.index_rate > 0:
             import faiss
             faiss.omp_set_num_threads(2)
+            import psutil
+            process = psutil.Process()
+            before = process.memory_info().rss
             index = faiss.read_index(str(self.index_path))
+            self.index_bytes = max(0, process.memory_info().rss - before)
             if index.d != 768 or index.ntotal == 0:
                 raise ValueError("Expected a non-empty 768-dimensional v2 index")
             self.index = index
@@ -331,7 +336,10 @@ def _serve_audio(args: argparse.Namespace, stdout: Any) -> None:
             session.process_block(np.full(args.block, 0.0002, dtype=np.float32))
         session.ctx_io.fill(0)
         session.prev_tail.fill(0)
-        stdout.write(b"RVC1")
+        if args.report_memory:
+            stdout.write(struct.pack("<4sQ", b"RVC2", session.index_bytes))
+        else:
+            stdout.write(b"RVC1")
         stdout.flush()
     stdin = sys.stdin.buffer
     while True:
@@ -359,6 +367,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="RVC v1/v2 Checkpoint Inspector & Real PyTorch GPU Worker")
     parser.add_argument("--floor-db", type=float, default=-78)
     parser.add_argument("--input-rate", type=int, default=48000)
+    parser.add_argument("--report-memory", action="store_true")
     parser.add_argument("--live", action="store_true")
     parser.add_argument("--block", type=int, default=3840)
     parser.add_argument("--inspect", help="Inspect a .pth file and print JSON metadata")
