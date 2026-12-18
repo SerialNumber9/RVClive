@@ -1,6 +1,6 @@
 [package]
 name = "RVClive"
-version = "0.3.2"
+version = "0.1.0"
 edition = "2021"
 license = "AGPL-3.0-or-later"
 description = "Tauri v2 desktop application for RVClive"
@@ -21,3 +21,6 @@ tokio = { version = "1", features = ["full"] }
 lto = false
 codegen-units = 16
 strip = true
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.58", features = ["Win32_Graphics_Dxgi", "Win32_System_Performance", "Win32_System_SystemInformation", "Win32_System_Threading"] }

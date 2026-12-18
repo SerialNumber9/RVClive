@@ -9,10 +9,10 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Text;
 
-[assembly: AssemblyVersion("0.3.2.0")]
+[assembly: AssemblyVersion("0.1.0.0")]
 [assembly: AssemblyProduct("RVClive")]
 class Setup {
-    const string Version="0.3.2";
+    const string Version="0.1.0";
     const long Bytes=RUNTIME_LENGTH;
     const string Digest="RUNTIME_DIGEST";
     static string root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"RVClive");

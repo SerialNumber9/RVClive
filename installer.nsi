@@ -22,7 +22,7 @@ Section
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   CreateShortcut "$SMPROGRAMS\RVClive.lnk" "$INSTDIR\RVClive.exe"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\RVClive" "DisplayName" "RVClive"
-  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\RVClive" "DisplayVersion" "0.3.2"
+  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\RVClive" "DisplayVersion" "0.1.0"
   WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\RVClive" "UninstallString" '"$INSTDIR\Uninstall.exe"'
 SectionEnd
 Section "Uninstall"

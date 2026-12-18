@@ -26,4 +26,4 @@ with torch.inference_mode():
 pitch = torchfcpe.spawn_bundled_infer_model(device="cpu")
 with torch.inference_mode():
     assert torch.isfinite(pitch.infer(torch.zeros(1, 8000, 1), sr=16000)).all()
-(root / "verified.txt").write_text("RVClive 0.3.2\nPython " + sys.version.split()[0] + "\ntorch " + torch.__version__ + "\n")
+(root / "verified.txt").write_text("RVClive 0.1.0\nPython " + sys.version.split()[0] + "\ntorch " + torch.__version__ + "\n")

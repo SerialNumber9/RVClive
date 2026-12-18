@@ -6,7 +6,7 @@ import hashlib
 
 base = Path("build")
 archive = base/"runtime.zip"
-dest = Path("dist/RVClive_0.3.2_x64-offline-setup.exe")
+dest = Path("dist/RVClive_0.1.0_x64-offline-setup.exe")
 dest.parent.mkdir(exist_ok=True)
 nsis = shutil.which("makensis") or str(Path(os.environ["LOCALAPPDATA"])/"tauri/NSIS/Bin/makensis.exe")
 subprocess.run([nsis, "/V2", "installer.nsi"], check=True)

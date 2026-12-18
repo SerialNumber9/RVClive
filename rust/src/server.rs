@@ -1,5 +1,7 @@
 //! Axum local HTTP & WebSocket control plane with Host/Origin guards and embedded Web UI.
 
+#[path = "telemetry.rs"]
+mod telemetry;
 use crate::audio_io::{
     install_virtual_cable_driver, list_audio_devices, open_vbcable_control_panel, AudioRouter,
     VirtualAudioConfig,
@@ -23,6 +25,7 @@ const MAX_WS_FRAME_BYTES: usize = 1 << 20; // 1 MiB
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 pub struct AppState {
+    monitor: telemetry::Monitor,
     pub workspace: PathBuf,
     pub registry_file: PathBuf,
     pub extra_hosts: Vec<String>,
@@ -39,6 +42,7 @@ pub fn build_router(workspace: PathBuf, extra_hosts: Vec<String>) -> Router {
     let trainer = OfflineTrainer::new(workspace.clone(), vram_mb);
 
     let state = Arc::new(AppState {
+        monitor: telemetry::Monitor::start(engine.all_devices.clone()),
         workspace,
         registry_file,
         extra_hosts: extra_hosts
@@ -856,11 +860,6 @@ async fn env_status(State(state): State<Arc<AppState>>) -> Json<serde_json::Valu
     )
 }
 async fn system_load(State(state): State<Arc<AppState>>) -> Json<serde_json::Value> {
-    let status = state.audio_router.lock().unwrap().status();
-    let v = &status["live"];
-    let ms = v["last_ms"].as_f64().unwrap_or_default();
-    let limit = v["block_ms"].as_f64().unwrap_or_default().max(1.);
-    Json(
-        serde_json::json!({"units":[{"id":"RVC","enabled":v["ready"],"detail":format!("{ms:.1} / {limit:.0} ms"),"load_pct":(ms/limit*100.).min(100.)}]}),
-    )
+    let devices = state.engine.lock().unwrap().all_devices.clone();
+    Json(state.monitor.view(&devices))
 }

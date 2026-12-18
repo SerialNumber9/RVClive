@@ -38,6 +38,7 @@
 
     /* Sidebar (Codex style) */
     .sidebar {
+      min-height:0; overflow-y:auto;
       background: var(--sidebar);
       border-right: 1px solid var(--border);
       display: flex;
@@ -78,6 +79,17 @@
     .nav-btn.active { background: var(--surface-hover); color: var(--text); border-color: var(--border); }
     .nav-btn svg { width: 15px; height: 15px; opacity: 0.8; flex-shrink: 0; }
 
+    .unit {font-size:11px;font-variant-numeric:tabular-nums;}
+    .unit + .unit {border-top:1px solid var(--border);padding-top:10px;margin-top:5px;}
+    .unit-title,.unit-stat {display:flex;align-items:center;justify-content:space-between;gap:4px;}
+    .unit-title {font-size:12px;font-weight:600;}
+    .unit-title span:first-child {overflow:hidden;white-space:nowrap;text-overflow:ellipsis;}
+    .unit-stat {color:var(--text-secondary);margin-top:4px;}
+    .unit-track {height:4px;background:var(--border);border-radius:3px;overflow:hidden;margin-top:5px;}
+    .unit-track i {display:block;height:100%;border-radius:3px;background:var(--green);transition:width .3s;}
+    .unit.off {color:var(--text-muted);}
+    .unit.off i {background:#9ca3af;}
+    .unit.off .unit-title {font-weight:500;}
     .sidebar-footer {
       margin-top: auto;
       background: var(--surface);
@@ -255,7 +267,7 @@
           <div class="brand-dot">R</div>
           <span>RVClive</span>
         </div>
-        <span class="ver-pill" id="verPill">v0.3.2</span>
+        <span class="ver-pill" id="verPill">v0.1.0</span>
       </div>
 
       <nav class="nav">
@@ -285,7 +297,7 @@
       <div class="sidebar-footer" style="margin-bottom:8px;margin-top:auto;">
         <div class="status-row" style="margin-bottom:2px;">
           <span style="font-size:11px;font-weight:600;color:var(--text-secondary);">计算单元负载</span>
-          <span class="hw-meta" style="font-size:10px;">实时</span>
+          <span class="hw-meta" style="font-size:10px;" title="系统总占用，包含其他程序。显存容量取自 Windows DXGI。">整机 · 2 秒</span>
         </div>
         <div id="sidebarLoadList" style="display:flex;flex-direction:column;gap:6px;">
           <div class="hw-meta">采样中...</div>
@@ -673,7 +685,7 @@
                   <span class="card-hint">AGPL-3.0 开源软件</span>
                 </div>
                 <div class="kv-list" style="margin-bottom:14px;">
-                  <div class="kv-item"><span class="kv-key">当前版本</span><span class="kv-val" id="setVer">v0.3.2</span></div>
+                  <div class="kv-item"><span class="kv-key">当前版本</span><span class="kv-val" id="setVer">v0.1.0</span></div>
                   <div class="kv-item"><span class="kv-key">工作区目录</span><span class="kv-val" id="setWs" style="max-width:240px;overflow:hidden;text-overflow:ellipsis;">--</span></div>
                   <div class="kv-item"><span class="kv-key">更新状态</span><span class="kv-val" id="updateStatus">未检查</span></div>
                 </div>
@@ -839,7 +851,7 @@
         fetch('/api/metrics').then(r => r.json()),
       ]);
       const live = vp.live || {};
-      document.getElementById('verPill').textContent = 'v' + (health.version || '0.3.2');
+      document.getElementById('verPill').textContent = 'v' + (health.version || '0.1.0');
       document.getElementById('tierBadge').textContent = live.tier || 'cpu';
       document.getElementById('gpuMeta').textContent = `${String(live.device || 'cpu').toUpperCase()} · ${live.vram_gb ?? 0} GB VRAM`;
       const isTrain = health.active_mode === 'training';
@@ -873,8 +885,9 @@
       el.innerHTML = list.map(d => `
         <button class="dev-toggle ${d.enabled ? 'active' : ''}" onclick="toggleDevice('${d.device_id}')">
           <div class="dev-toggle-info">
-            <span class="dev-toggle-name">${d.name}</span>
-            <span class="dev-toggle-meta">${d.device_id} · ${d.backend} · ${d.vram_mb} MB</span>
+            <span class="dev-toggle-name">${safeText(d.name)}</span>
+            <span class="dev-toggle-meta">${d.device_id} · ${d.backend}</span>
+            <span class="dev-toggle-meta" data-unit="${d.device_id}"></span>
           </div>
           <span class="dev-status">
             <span>${d.enabled ? '启用中' : '已停用'}</span>
@@ -882,6 +895,7 @@
           </span>
         </button>
       `).join('');
+      loadSystemLoad();
     }
 
     async function toggleDevice(deviceId) {
@@ -1248,23 +1262,46 @@
       loadAudioDevices();
     };
 
+    const capacity = (used,total) => {
+      if (!Number.isFinite(used)) return '—';
+      if (!(total > 0)) return used + ' MiB';
+      return total >= 10240 && used >= 1024
+        ? (used/1024).toFixed(1) + ' / ' + (total/1024).toFixed(1) + ' GiB'
+        : used + ' / ' + total + ' MiB';
+    };
+    let loadSequence = 0;
     async function loadSystemLoad() {
+      const seq = ++loadSequence;
+      const el = document.getElementById('sidebarLoadList');
       try {
-        const d = await fetch('/api/system/load').then(r => r.json());
-        const el = document.getElementById('sidebarLoadList');
-        if (!el) return;
-        el.innerHTML = (d.units || []).map(u => `
-          <div>
-            <div style="display:flex;justify-content:space-between;font-size:11px;margin-bottom:2px;">
-              <span style="color:var(--text-secondary);font-family:var(--mono);">${u.id}</span>
-              <span style="color:var(--text-muted);font-family:var(--mono);">${u.detail}</span>
-            </div>
-            <div style="height:4px;background:var(--border);border-radius:999px;overflow:hidden;">
-              <div style="height:100%;width:${u.load_pct}%;background:${u.enabled ? '#111827' : '#d1d5db'};transition:width 0.3s;"></div>
-            </div>
-          </div>
-        `).join('') || '<div class="hw-meta">无设备</div>';
-      } catch (e) {}
+        const response = await fetch('/api/system/load', {cache:'no-store'});
+        if (!response.ok) throw Error();
+        const data = await response.json();
+        if (seq !== loadSequence) return;
+        const details = new Map();
+        el.innerHTML = data.units.map(u => {
+          const cpu = u.kind === 'cpu';
+          const label = cpu ? 'CPU' : u.kind === 'igpu' ? '核显' : '独显';
+          const name = cpu ? 'CPU' : label + ' · ' + u.name.replace(/^(NVIDIA GeForce |AMD |Intel\(R\) )/i,'').replace(/ Laptop GPU$|\(TM\)/gi,'');
+          const pct = Number.isFinite(u.load_pct) ? u.load_pct.toFixed(1)+'%' : '—';
+          const rows = [[cpu ? '内存' : '专用显存',capacity(u.used_mb,u.total_mb)]];
+          if (!cpu) rows.push(['共享内存',capacity(u.shared_mb,u.shared_total_mb)]);
+          details.set(u.id,['整机负载 '+pct,...rows.map(r=>r.join(' '))].join(' · '));
+          return `<div class="unit ${u.enabled?'':'off'}">
+            <div class="unit-title"><span>${safeText(name)}</span><span>${pct}</span></div>
+            <div class="unit-track"><i style="width:${u.load_pct ?? 0}%"></i></div>
+            <div class="unit-stat"><span>${safeText(u.id)}</span><span>${u.enabled?'拓扑已启用':'拓扑未启用'}</span></div>
+            ${rows.map(([k,v])=>`<div class="unit-stat"><span>${k}</span><span>${v}</span></div>`).join('')}
+          </div>`;
+        }).join('') || '暂无设备';
+        document.querySelectorAll('[data-unit]').forEach(node => {
+          node.textContent = details.get(node.dataset.unit) || '暂无读数';
+        });
+      } catch {
+        if (seq !== loadSequence) return;
+        el.textContent = '设备负载暂不可用';
+        document.querySelectorAll('[data-unit]').forEach(node => node.textContent = '暂无读数');
+      }
     }
 
     loadOverview();
