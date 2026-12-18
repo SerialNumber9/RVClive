@@ -170,7 +170,13 @@ class RVCv2InferenceSession:
             import psutil
             process = psutil.Process()
             before = process.memory_info().rss
-            index = faiss.read_index(str(self.index_path))
+            if sys.platform == "win32" and not str(self.index_path).isascii():
+                # FAISS uses narrow filenames on Windows. Stream via Python's Unicode file API.
+                with self.index_path.open("rb") as stream:
+                    reader = faiss.PyCallbackIOReader(stream.read)
+                    index = faiss.read_index(reader)
+            else:
+                index = faiss.read_index(str(self.index_path))
             self.index_bytes = max(0, process.memory_info().rss - before)
             if index.d != 768 or index.ntotal == 0:
                 raise ValueError("Expected a non-empty 768-dimensional v2 index")

@@ -626,6 +626,7 @@
               <span class="card-hint">点击设备按钮即可启用 / 停用，绿点代表启用中</span>
             </div>
             <div class="dev-grid" id="deviceList"></div>
+            <div id="memoryDetail" class="kv-item" style="display:block;margin-top:10px;padding:14px 16px"></div>
           </div>
         </section>
 
@@ -1269,6 +1270,20 @@
         ? (used/1024).toFixed(1) + ' / ' + (total/1024).toFixed(1) + ' GiB'
         : used + ' / ' + total + ' MiB';
     };
+    function memoryCard(cpu, worker) {
+      const used = cpu?.used_mb, total = cpu?.total_mb;
+      const pct = Number.isFinite(used) && Number.isFinite(total) && total > 0
+        ? Math.min(100, Math.max(0, used * 100 / total)).toFixed(1) : null;
+      const mib = bytes => Number.isFinite(bytes) ? (bytes / 1048576).toFixed(1) + ' MiB' : '—';
+      return `<div class="unit memory-unit">
+        <div class="unit-title"><span>内存</span><span>${pct === null ? '—' : pct + '%'}</span></div>
+        <div class="unit-track"><i style="width:${pct ?? 0}%"></i></div>
+        <div class="unit-stat"><span>已用 / 总量</span><span>${capacity(used,total)}</span></div>
+        <div class="unit-stat"><span>推理进程驻留</span><span>${worker ? mib(worker.resident_bytes) : '未运行'}</span></div>
+        <div class="unit-stat" title="加载索引前后驻留内存的差值，勿与进程总量相加"><span>FAISS 加载增量</span><span>${!worker ? '—' : worker.ready ? mib(worker.index_bytes) : '加载中'}</span></div>
+      </div>`;
+    }
+
     let loadSequence = 0;
     async function loadSystemLoad() {
       const seq = ++loadSequence;
@@ -1279,19 +1294,17 @@
         const data = await response.json();
         if (seq !== loadSequence) return;
         const details = new Map();
+        const ram = memoryCard(data.units.find(u => u.kind === 'cpu'), data.inference);
+        document.getElementById('memoryDetail').innerHTML = ram;
         el.innerHTML = data.units.map(u => {
           const cpu = u.kind === 'cpu';
           const label = cpu ? 'CPU' : u.kind === 'igpu' ? '核显' : '独显';
           const name = cpu ? 'CPU' : label + ' · ' + u.name.replace(/^(NVIDIA GeForce |AMD |Intel\(R\) )/i,'').replace(/ Laptop GPU$|\(TM\)/gi,'');
           const pct = Number.isFinite(u.load_pct) ? u.load_pct.toFixed(1)+'%' : '—';
-          const rows = [[cpu ? '内存' : '专用显存',capacity(u.used_mb,u.total_mb)]];
-          if (cpu) {
-            const worker = data.inference;
-            const mib = bytes => Number.isFinite(bytes) ? (bytes / 1048576).toFixed(1) + ' MiB' : '—';
-            rows.push(['推理进程驻留', worker ? mib(worker.resident_bytes) : '未运行']);
-            rows.push(['FAISS 加载增量', !worker ? '—' : worker.ready ? mib(worker.index_bytes) : '加载中']);
-          }
-          if (!cpu) rows.push(['共享内存',capacity(u.shared_mb,u.shared_total_mb)]);
+          const rows = cpu ? [] : [
+            ['专用显存', capacity(u.used_mb,u.total_mb)],
+            ['共享内存', capacity(u.shared_mb,u.shared_total_mb)]
+          ];
           details.set(u.id,['整机负载 '+pct,...rows.map(r=>r.join(' '))].join(' · '));
           return `<div class="unit ${u.enabled?'':'off'}">
             <div class="unit-title"><span>${safeText(name)}</span><span>${pct}</span></div>
@@ -1299,12 +1312,13 @@
             <div class="unit-stat"><span>${safeText(u.id)}</span><span>${u.enabled?'拓扑已启用':'拓扑未启用'}</span></div>
             ${rows.map(([k,v])=>`<div class="unit-stat"><span>${k}</span><span>${v}</span></div>`).join('')}
           </div>`;
-        }).join('') || '暂无设备';
+        }).join('') + ram;
         document.querySelectorAll('[data-unit]').forEach(node => {
           node.textContent = details.get(node.dataset.unit) || '暂无读数';
         });
       } catch {
         if (seq !== loadSequence) return;
+        document.getElementById('memoryDetail').textContent = '内存读数暂不可用';
         el.textContent = '设备负载暂不可用';
         document.querySelectorAll('[data-unit]').forEach(node => node.textContent = '暂无读数');
       }

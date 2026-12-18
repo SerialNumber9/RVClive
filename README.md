@@ -29,7 +29,7 @@ Import a trusted RVC v2 F0 checkpoint and optionally its matching 768-dimensiona
 
 Browse for either a `.pth` or an `.index` file. RVClive first looks for the same base name in the same folder. It also recognizes pairs such as `voice_e500_s13000.pth` and `voice.index`. If several files match, choose one manually.
 
-The sidebar and device pool refresh every two seconds. CPU and GPU utilization, system RAM, dedicated VRAM and shared memory reflect system-wide use, even for disabled devices. During conversion the CPU card also shows the inference worker’s resident memory. The **FAISS load delta** estimates index memory from the change in resident memory during loading. Do not add it to the worker total.
+The sidebar and device pool refresh every two seconds. CPU and GPU utilization, system RAM, dedicated VRAM and shared memory reflect system-wide use, even for disabled devices. The memory card shows system RAM usage as a percentage and an absolute amount. During conversion it also shows the inference worker’s resident memory. The **FAISS load delta** estimates index memory from the change in resident memory during loading. Do not add it to the worker total.
 
 The UI reports inference time and stream counters. Block time excludes capture, lookahead and playback. Check `%LOCALAPPDATA%\RVClive\inference.log` for startup errors. Desktop conversion uses one inference device. The separate DSP benchmark and development server do not measure this neural path.
 
