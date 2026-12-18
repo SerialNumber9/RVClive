@@ -642,10 +642,10 @@ async fn audio_start_handler(
         )
             .into_response();
     };
-    if !crate::audio_io::runtime(&state.workspace).is_file() {
+    if !crate::audio_io::runtime_ready(&state.workspace) {
         return (
             StatusCode::PRECONDITION_FAILED,
-            Json(serde_json::json!({"detail":"请运行 setup-runtime.ps1 安装推理环境"})),
+            Json(serde_json::json!({"detail":"请重新运行 RVClive 完整安装包"})),
         )
             .into_response();
     }
@@ -847,13 +847,12 @@ async fn browse(Json(p): Json<serde_json::Value>) -> Json<serde_json::Value> {
     Json(serde_json::json!({"path":path,"suggested_name":name}))
 }
 async fn env_status(State(state): State<Arc<AppState>>) -> Json<serde_json::Value> {
-    let py = crate::audio_io::runtime(&state.workspace);
-    let ok = py.is_file()
+    let ok = crate::audio_io::runtime_ready(&state.workspace)
         && crate::audio_io::sources()
             .join("rvclive/engines/rvc_v2_infer.py")
             .is_file();
     Json(
-        serde_json::json!({"ready":ok,"items":[{"label":"Python / RVC v2","ok":ok,"detail":if ok{"已安装"}else{"请运行 setup-runtime.ps1"}}]}),
+        serde_json::json!({"ready":ok,"items":[{"label":"Python / RVC v2","ok":ok,"detail":if ok{"已安装"}else{"请重新安装 RVClive"}}]}),
     )
 }
 async fn system_load(State(state): State<Arc<AppState>>) -> Json<serde_json::Value> {

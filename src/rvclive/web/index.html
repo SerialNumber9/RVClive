@@ -255,7 +255,7 @@
           <div class="brand-dot">R</div>
           <span>RVClive</span>
         </div>
-        <span class="ver-pill" id="verPill">v0.3.1</span>
+        <span class="ver-pill" id="verPill">v0.3.2</span>
       </div>
 
       <nav class="nav">
@@ -476,7 +476,7 @@
             <div class="kv-list" id="envCheckList" style="margin-bottom:14px;"></div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
               <button class="btn btn-primary" onclick="loadEnvCheck()">重新自检</button>
-              <span>首次使用请运行安装目录的 setup-runtime.ps1，预载 ContentVec。</span>
+              <span>安装程序已集成 Python、推理依赖和 ContentVec。自检失败时请重新运行完整安装包。</span>
             </div>
           </div>
 
@@ -673,7 +673,7 @@
                   <span class="card-hint">AGPL-3.0 开源软件</span>
                 </div>
                 <div class="kv-list" style="margin-bottom:14px;">
-                  <div class="kv-item"><span class="kv-key">当前版本</span><span class="kv-val" id="setVer">v0.3.1</span></div>
+                  <div class="kv-item"><span class="kv-key">当前版本</span><span class="kv-val" id="setVer">v0.3.2</span></div>
                   <div class="kv-item"><span class="kv-key">工作区目录</span><span class="kv-val" id="setWs" style="max-width:240px;overflow:hidden;text-overflow:ellipsis;">--</span></div>
                   <div class="kv-item"><span class="kv-key">更新状态</span><span class="kv-val" id="updateStatus">未检查</span></div>
                 </div>
@@ -839,7 +839,7 @@
         fetch('/api/metrics').then(r => r.json()),
       ]);
       const live = vp.live || {};
-      document.getElementById('verPill').textContent = 'v' + (health.version || '0.3.1');
+      document.getElementById('verPill').textContent = 'v' + (health.version || '0.3.2');
       document.getElementById('tierBadge').textContent = live.tier || 'cpu';
       document.getElementById('gpuMeta').textContent = `${String(live.device || 'cpu').toUpperCase()} · ${live.vram_gb ?? 0} GB VRAM`;
       const isTrain = health.active_mode === 'training';

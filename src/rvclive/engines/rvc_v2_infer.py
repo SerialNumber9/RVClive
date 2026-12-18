@@ -149,13 +149,12 @@ class RVCv2InferenceSession:
             self.net_g = self.net_g.half()
         self.net_g.eval()
 
-        # 2. Load ContentVec / HuBERT feature extractor (prefer local cache for instant <1s startup)
-        try:
-            self.hubert = HubertModel.from_pretrained("lengyue233/content-vec-best", local_files_only=True).to(self.device, dtype=self.dtype)
-        except Exception:
-            self.hubert = HubertModel.from_pretrained("lengyue233/content-vec-best").to(self.device, dtype=self.dtype)
-        if self.is_half:
-            self.hubert = self.hubert.half()
+        # Packaged Windows workers never resolve weights from a shared cache.
+        local = Path(sys.executable).parent / "contentvec"
+        source = str(local) if local.is_dir() else "lengyue233/content-vec-best"
+        self.hubert = HubertModel.from_pretrained(
+            source, local_files_only=True, use_safetensors=True,
+        ).to(self.device, dtype=self.dtype)
         self.hubert.eval()
 
         # 3. Load torchfcpe fast F0 extractor

@@ -23,11 +23,25 @@ struct LiveStats {
 }
 
 pub fn runtime(workspace: &std::path::Path) -> PathBuf {
-    workspace.join("venv").join(if cfg!(windows) {
-        "Scripts/python.exe"
+    if cfg!(windows) {
+        workspace.join("runtime").join("python.exe")
     } else {
-        "bin/python"
-    })
+        workspace.join("venv/bin/python")
+    }
+}
+pub fn runtime_ready(workspace: &std::path::Path) -> bool {
+    runtime(workspace).is_file()
+        && (!cfg!(windows)
+            || [
+                "runtime/verified.txt",
+                "runtime/contentvec/config.json",
+                "runtime/contentvec/model.safetensors",
+                "runtime/Lib/site-packages/torch/__init__.py",
+                "runtime/Lib/site-packages/torchfcpe/__init__.py",
+                "runtime/Lib/site-packages/faiss/__init__.py",
+            ]
+            .iter()
+            .all(|f| workspace.join(f).is_file()))
 }
 pub fn sources() -> PathBuf {
     let installed = std::env::current_exe()
@@ -285,7 +299,8 @@ impl AudioRouter {
         let count = input_rate * ms / 1000;
         let pad = self.get_config().buffer_ms.clamp(10, 120) as usize;
         let mut cmd = Command::new(runtime(&workspace));
-        cmd.env("PYTHONPATH", sources())
+        cmd.env_remove("PYTHONHOME")
+            .env("PYTHONPATH", sources())
             .env("PYTHONNOUSERSITE", "1")
             .env("HF_HUB_OFFLINE", "1")
             .env("PYTHONDONTWRITEBYTECODE", "1")
