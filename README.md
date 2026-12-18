@@ -6,7 +6,7 @@ Windows x64 real-time voice conversion with a Tauri desktop UI, WASAPI audio rou
 
 ## Setup
 
-Run the Windows x64 offline installer. It includes a private Python 3.12 interpreter, CUDA 12.8 PyTorch libraries, ContentVec and FCPE. Allow 12 GB of free space during setup. The installer verifies the private runtime before switching versions. No system Python or separate script is required. WebView2 and the GPU driver are system prerequisites. Install [VB-CABLE](https://vb-audio.com/Cable/) separately if needed.
+Run the Windows x64 online installer with 16 GB of free disk space. It checks and reuses compatible private installations. Fresh installs download Python 3.12, pinned wheels and ContentVec from python.org, PyPI, PyTorch and Hugging Face, verifying SHA-256 before use. Setup selects CUDA 12.8 for compatible NVIDIA drivers and CPU otherwise (about 0.7–3.4 GB total). Voice conversion works offline after setup. No system Python or separate script is required. WebView2 and the GPU driver are system prerequisites. Install [VB-CABLE](https://vb-audio.com/Cable/) separately if needed.
 
 Import a trusted RVC v2 F0 checkpoint and optionally its matching 768-dimensional FAISS index. Use voices you have permission to use. Choose the physical microphone and CABLE Input. Select CABLE Output as the microphone in your receiving app. The 40 ms preset uses 20 ms buffering and 0.22 retrieval weight by default. Try 80 ms blocks and a 40 ms buffer if the GPU cannot keep up. CUDA graphs replay the encoder and decoder when supported. Restart conversion after changing model, pitch, retrieval, block or buffer settings.
 
@@ -14,12 +14,11 @@ The UI reports inference time and stream counters. Block time excludes capture, 
 
 ## Build and verify
 
-Use Rust MSVC, Visual Studio C++ tools, .NET Framework 4.8 and NSIS 3. Build in a clean Windows x64 Python 3.12 venv populated with the inference dependencies and cached ContentVec safetensors. Review redistribution rights before sharing bundled third-party weights or libraries.
+Use Rust MSVC, Visual Studio C++ tools, .NET Framework 4.8 and NSIS 3. Use Python 3.11+ to package the installer.
 
 ~~~powershell
 cargo build --release --manifest-path desktop/src-tauri/Cargo.toml
 New-Item -ItemType Directory -Force dist
-python packaging/build_runtime.py
 python packaging/bundle.py
 ~~~
 

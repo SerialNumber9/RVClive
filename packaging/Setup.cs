@@ -13,10 +13,8 @@ using System.Text;
 [assembly: AssemblyProduct("RVClive")]
 class Setup {
     const string Version="0.1.0";
-    const long Bytes=RUNTIME_LENGTH;
-    const string Digest="RUNTIME_DIGEST";
     static string root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"RVClive");
-    static bool quiet;
+    static bool quiet,repair;
     static Form form;
     static Label message;
     static ProgressBar progress;
@@ -28,22 +26,58 @@ class Setup {
         using(var input=Assembly.GetExecutingAssembly().GetManifestResourceStream(name))
         using(var dest=File.Create(file)) input.CopyTo(dest);
     }
-    static void Check(string dir,string temp) {
-        Resource("verify",Path.Combine(temp,"verify.py"));
-        var info=new ProcessStartInfo(Path.Combine(dir,"python.exe"),"-I -B verify.py") {
+    static void Python(string dir,string temp,string script,int seconds) {
+
+        var info=new ProcessStartInfo(Path.Combine(dir,"python.exe"),"-I -B "+script) {
             WorkingDirectory=temp,UseShellExecute=false,CreateNoWindow=true,
-            RedirectStandardError=true,StandardErrorEncoding=Encoding.UTF8 };
+            RedirectStandardOutput=true,RedirectStandardError=true,StandardErrorEncoding=Encoding.UTF8 };
         info.EnvironmentVariables.Remove("PYTHONPATH");
         info.EnvironmentVariables.Remove("PYTHONHOME");
         var err=new StringBuilder();
         using(var p=Process.Start(info)){
             p.ErrorDataReceived+=(o,e)=> { if(e.Data!=null)err.AppendLine(e.Data); };
+            long bytes=0, size=3300;
+            string mode="CUDA";
+            p.OutputDataReceived+=(o,e)=>{
+                long count;
+                if(e.Data=="CPU"){size=680;mode="CPU";}
+                if(e.Data=="Install")Step("正在安装已校验的 Python 依赖…",77);
+                if(long.TryParse(e.Data,out count)){
+                    long before=bytes;
+                    bytes+=count;
+                    if(bytes/4194304!=before/4194304)
+                        Step("正在下载 "+mode+" 环境和基础模型，已接收 "+bytes/1048576+" MiB",10+(int)Math.Min(65,bytes/1048576*65/size));
+                }
+            };
+            p.BeginOutputReadLine();
             p.BeginErrorReadLine();
-            if (!p.WaitForExit(240000)) {p.Kill();throw new TimeoutException("运行环境自检超时");}
+            if (!p.WaitForExit(seconds*1000)) {p.Kill();throw new TimeoutException("运行环境安装或自检超时");}
             p.WaitForExit();
-            if(p.ExitCode!=0 || !File.Exists(Path.Combine(dir,"verified.txt")))
-                throw new Exception("运行环境自检失败 "+err.ToString());
+            if(p.ExitCode!=0)
+                throw new Exception("运行环境安装或自检失败 "+err.ToString());
         }
+    }
+    static void Bootstrap(string stage,string temp){
+        string zip=Path.Combine(temp,"python.zip");
+        System.Net.ServicePointManager.SecurityProtocol=System.Net.SecurityProtocolType.Tls12;
+        for(int i=1;i<=3;i++){
+            Step("正在下载并校验 Python 3.12.10（第 "+i+" 次）…",5);
+            try{
+                using(var client=new System.Net.WebClient())
+                    client.DownloadFile("https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip",zip);
+                using(var sha=SHA256.Create())
+                using(var input=File.OpenRead(zip))
+                    if(BitConverter.ToString(sha.ComputeHash(input)).Replace("-","")!="4ACBED6DD1C744B0376E3B1CF57CE906F9DC9E95E68824584C8099A63025A3C3")
+                        throw new InvalidDataException("Python SHA256 校验失败");
+                break;
+            }catch{if(i==3)throw; Thread.Sleep(1500*i);}
+        }
+        ZipFile.ExtractToDirectory(zip,stage);
+        // The desktop worker supplies its own package directory through PYTHONPATH.
+        File.Delete(Path.Combine(stage,"python312._pth"));
+        Resource("wheels",Path.Combine(temp,"wheels.json"));
+        Step("正在检测显卡并下载依赖…",10);
+        Python(stage,temp,"online.py",14400);
     }
     static void Install(){
         Directory.CreateDirectory(root);
@@ -55,44 +89,30 @@ class Setup {
         Directory.CreateDirectory(stage);
         bool moved=false,done=false;
         try {
-            string archive=Path.Combine(temp,"runtime.zip");
-            using(var src=File.OpenRead(Assembly.GetExecutingAssembly().Location))
-            using(var dest=File.Create(archive))
-            using(var hash=SHA256.Create()){
-                src.Seek(-Bytes,SeekOrigin.End);
-                byte[] buf=new byte[1024*1024];
-                long total=0; int n;
-                while((n=src.Read(buf,0,buf.Length))!=0){
-                    dest.Write(buf,0,n);
-                    hash.TransformBlock(buf,0,n,null,0);
-                    total+=n;
-                    if(total%(32L*1024*1024)==0)Step("正在校验离线安装包…",(int)(total*20/Bytes));
-                }
-                hash.TransformFinalBlock(buf,0,0);
-                if(BitConverter.ToString(hash.Hash).Replace("-","")!=Digest)throw new Exception("安装包校验失败");
+            Resource("verify",Path.Combine(temp,"verify.py"));
+            Resource("online",Path.Combine(temp,"online.py"));
+            bool reuse=false;
+            if(!repair && Directory.Exists(target)){
+                Step("正在检查已有运行环境…",3);
+                try{
+                    Python(target,temp,"online.py --reuse",120);
+                    Python(target,temp,"verify.py",240);
+                    reuse=true;
+                }catch(Exception e){File.WriteAllText(Path.Combine(temp,"reuse.log"),e.Message);}
             }
-            Step("正在解压 Python 和 CUDA 运行库…",20);
-            using(var zip=ZipFile.OpenRead(archive)){
-                long total=0; int last=0;
-                foreach(var e in zip.Entries){
-                    string file=Path.GetFullPath(Path.Combine(stage,e.FullName));
-                    if(!file.StartsWith(stage+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase))throw new InvalidDataException();
-                    Directory.CreateDirectory(Path.GetDirectoryName(file));
-                    e.ExtractToFile(file);
-                    total+=e.CompressedLength;
-                    int pct=(int)(total*60/Bytes);
-                    if(pct!=last){Step("正在解压推理环境…",20+pct);last=pct;}
-                }
+            if(!reuse){
+                Bootstrap(stage,temp);
+                Step("正在验证 ContentVec、FCPE 和推理依赖…",85);
+                Python(stage,temp,"verify.py",240);
             }
-            File.Delete(archive);
-            Step("正在验证 ContentVec、FCPE 和推理依赖…",82);
-            Check(stage,temp);
             Step("正在安装 RVClive…",94);
             string core=Path.Combine(temp,"application.exe");
             Resource("application",core);
-            if(Directory.Exists(target)) Directory.Move(target,backup);
-            Directory.Move(stage,target);
-            moved=true;
+            if(!reuse){
+                if(Directory.Exists(target)) Directory.Move(target,backup);
+                Directory.Move(stage,target);
+                moved=true;
+            }
             using(var app=Process.Start(new ProcessStartInfo(core,"/S"){UseShellExecute=false})){
                 app.WaitForExit();
                 if(app.ExitCode!=0)throw new Exception("应用安装失败 "+app.ExitCode);
@@ -118,12 +138,13 @@ class Setup {
     }
     [STAThread] static int Main(string[] args){
         quiet=Array.Exists(args,s=>s.Equals("/S",StringComparison.OrdinalIgnoreCase));
+        repair=Array.Exists(args,s=>s.Equals("/repair",StringComparison.OrdinalIgnoreCase));
         bool first;
         using(var mutex=new Mutex(true,"Local\\RVCliveInstaller",out first)){
             if(!first)return 2;
             if(quiet)return Run();
             Application.EnableVisualStyles();
-            if(MessageBox.Show("将为当前用户安装 RVClive "+Version+"、Python、CUDA 推理库和基础模型。请预留 12 GB 磁盘空间。继续安装？","RVClive 离线安装",MessageBoxButtons.OKCancel)!=DialogResult.OK)return 2;
+            if(MessageBox.Show("将为当前用户安装 RVClive "+Version+"。已有环境将优先复用。首次安装需联网下载 Python、推理库和基础模型（约 0.7 至 3.4 GB），请预留 16 GB 磁盘空间。继续安装？","RVClive 在线安装",MessageBoxButtons.OKCancel)!=DialogResult.OK)return 2;
             form=new Form{Text="RVClive "+Version+" 安装",Width=500,Height=152,ControlBox=false,StartPosition=FormStartPosition.CenterScreen,FormBorderStyle=FormBorderStyle.FixedDialog};
             message=new Label{Left=24,Top=24,Width=430,Text="正在准备…"};
             progress=new ProgressBar{Top=60,Left=24,Width=430};
