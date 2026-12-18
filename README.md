@@ -2,7 +2,7 @@
 
 # RVClive
 
-**Real-time voice conversion on Windows with your own RVC v2 models. Works offline after setup.**
+**An RVC workbench built for live streaming, focused on low resource usage, low latency, and high-fidelity voice conversion.**
 
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](LICENSE)
 [![Windows x64](https://img.shields.io/badge/Windows-x64-0078D4.svg)](#setup)

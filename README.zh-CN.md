@@ -2,7 +2,7 @@
 
 # RVClive
 
-**在 Windows 上用自己的 RVC v2 模型实时变声，安装后可离线使用。**
+**专为实时直播设计的RVC工作台，致力于实现低占用，低延时，高仿真的RVC技术**
 
 [![License: AGPL v3](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](LICENSE)
 [![Windows x64](https://img.shields.io/badge/Windows-x64-0078D4.svg)](#首次使用)
