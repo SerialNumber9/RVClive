@@ -1,6 +1,21 @@
+<div align="center">
+
 # RVClive
 
-[English](README.md) · [最新发布](../../releases/latest)
+**在 Windows 上用自己的 RVC v2 模型实时变声，安装后可离线使用。**
+
+[![License: AGPL v3](https://img.shields.io/badge/License-AGPL%20v3-blue.svg)](LICENSE)
+[![Windows x64](https://img.shields.io/badge/Windows-x64-0078D4.svg)](#首次使用)
+[![Tauri v2, Rust and Python](https://img.shields.io/badge/Tauri%20v2-Rust%20%2B%20Python-orange.svg)](desktop/src-tauri/Cargo.toml)
+[![Release v0.1.0](https://img.shields.io/badge/Release-v0.1.0-f59e0b.svg)](https://github.com/SerialNumber9/RVClive/releases/tag/v0.1.0)
+
+**[下载 Windows x64 在线安装包](https://github.com/SerialNumber9/RVClive/releases/download/v0.1.0/RVClive_0.1.0_x64-online-setup.exe)** · [发行说明与校验文件](https://github.com/SerialNumber9/RVClive/releases/tag/v0.1.0)
+
+[English](README.md) · **简体中文**
+
+</div>
+
+---
 
 RVClive 是 Windows x64 本地实时变声器。桌面版用 Rust 和 WASAPI 管理声卡，通过独立 Python 进程执行 RVC v2 带基频模型的推理。用户音色权重、索引和训练音频不随程序发布。
 
@@ -11,6 +26,12 @@ RVClive 是 Windows x64 本地实时变声器。桌面版用 Rust 和 WASAPI 管
 3. 打开 RVClive，在模型资产库导入可信的 v2 F0 模型（.pth）和可选的同模型 768 维 FAISS 索引（.index）。只使用有权使用的声音。旧版 v1 和无基频模型不适用。
 4. 选物理麦克风和 CABLE Input，在接收软件中选 CABLE Output。返听请用耳机。点启动，等模型预热完成。程序在收到预热握手后才打开音频流。
 5. 低延迟模式默认 40 ms 分块、20 ms 缓冲、0.22 检索率。若显卡负载较高或出现丢块，切换到 80 ms 分块和 40 ms 缓冲。低声线转高声线可试 +5 到 +8 半音。电音明显时先降低检索率。小声说话断字时调高输入增益或降低弱音保护门限。切换模型、音调、分块、缓冲后重新启动变声。
+
+## 模型配对与设备负载
+
+在模型资产库浏览选择 `.pth` 或 `.index` 文件时，RVClive 会优先匹配同目录下同名的另一个文件。若没有完全同名的文件，也能识别 `voice_e500_s13000.pth` 和 `voice.index` 这样的组合。找到多个候选时，请手动选择。
+
+侧栏和设备池每两秒刷新一次，显示整机 CPU 和 GPU 利用率、系统内存、专用显存及共享内存。停用设备仍会显示系统占用。开始变声后，CPU 卡片还会显示推理进程的驻留内存。**FAISS 加载增量**是加载索引前后驻留内存的差值，用于估算索引占用，不能与进程总量相加。
 
 ## 诊断与构建
 
