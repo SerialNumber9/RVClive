@@ -16,6 +16,8 @@ from typing import Any
 
 import numpy as np
 from scipy.signal import resample_poly
+from scipy.fft import rfft, irfft
+from scipy.ndimage import maximum_filter1d, uniform_filter1d
 
 
 def inspect_rvc_checkpoint(pth_path: str | Path) -> dict[str, Any]:
@@ -65,6 +67,44 @@ def _f0_to_coarse(f0: np.ndarray, f0_min: float = 50.0, f0_max: float = 1100.0) 
     f0_mel[f0_mel <= 1.0] = 1.0
     f0_mel[f0_mel > 255.0] = 255.0
     return np.rint(f0_mel).astype(np.int64)
+
+
+def _air_mask(clean: np.ndarray, f0: np.ndarray) -> np.ndarray:
+    """Estimate sustained aperiodic energy on the 10 ms pitch grid at 16 kHz."""
+    frames = np.lib.stride_tricks.sliding_window_view(np.pad(clean, 320), 640)[::160][:len(f0)]
+    frames = frames - frames.mean(axis=1, keepdims=True)
+    corr = irfft(np.abs(rfft(frames, 1280)) ** 2)
+    strength = corr[:, 32:268].max(axis=1) / np.maximum(corr[:, 0], 1e-8)
+    # FCPE can hallucinate a note on an inhale. Require periodic evidence too.
+    limit = np.where(f0 > 0, 0.53, 0.68)
+    voiced = np.clip((strength - limit + 0.18) / 0.18, 0, 1)
+    # Protect consonants and transitions near a voiced syllable.
+    guard = maximum_filter1d(voiced, 5, mode="nearest")
+    return uniform_filter1d(1 - guard, 5, mode="nearest").astype(np.float32)
+
+
+def _render_air(mic, model, hop, rng):
+    """Noise vocoder with broad spectral envelopes, no dry speech passthrough."""
+    width = 2 * hop
+    window = np.hanning(width).astype(np.float32)
+
+    def envelope(signal):
+        frames = np.lib.stride_tricks.sliding_window_view(np.pad(signal, hop), width)[::hop]
+        # Smooth across roughly 750 Hz to remove individual harmonics.
+        bands = uniform_filter1d(np.abs(rfft(frames * window)), 15, axis=1)
+        return bands / np.maximum(bands.max(axis=1, keepdims=True), 1e-7)
+
+    source = envelope(mic)
+    target = envelope(model)
+    shape = source ** 0.6 * (0.04 + target) ** 0.4
+    shape[:, :3] = 0
+    noise = rng.standard_normal((len(shape), width), dtype=np.float32)
+    frames = irfft(rfft(noise) * shape)
+    frames /= np.maximum(frames.std(axis=1, keepdims=True), 1e-6)
+    air = np.zeros(len(mic) + width, dtype=np.float32)
+    for i, frame in enumerate(frames):
+        air[i * hop:i * hop + width] += frame * window
+    return air[hop:hop + len(mic)]
 
 
 class _Replay:
@@ -189,6 +229,7 @@ class RVCv2InferenceSession:
         self.ctx_io = np.zeros(round(self.io_sr * 0.80), dtype=np.float32)
         self.encode_graph = _Replay(self.is_half)
         self.decode_graph = _Replay(self.is_half)
+        self.air_rng = np.random.default_rng()
         self.floor = 0.00012
         self.fade_len = self.io_sr // 50
         fade = np.linspace(0.0, np.pi, self.fade_len, dtype=np.float32)
@@ -226,22 +267,7 @@ class RVCv2InferenceSession:
             ctx_16k_t = torch.from_numpy(clean).to(self.device)
             feats_in = ctx_16k_t.unsqueeze(0).to(dtype=self.dtype)
             feats = self.encode_graph(lambda x: self.hubert(x).last_hidden_state, feats_in)
-            # Blend neighbours on the native 20 ms grid. A hard nearest match can
-            # jump between unrelated vowels every frame.
-            if self.index is not None:
-                q = feats[0].float().cpu().numpy()
-                dist, ids, vectors = self.index.search_and_reconstruct(q, min(8, self.index.ntotal))
-                w = np.where(ids >= 0, np.maximum(dist, 1e-4) ** -2, 0)
-                den = w.sum(1, keepdims=True)
-                w /= np.maximum(den, 1e-20)
-                vectors[ids < 0] = 0
-                blend = np.einsum("ij,ijk->ik", w, vectors)
-                rate = np.where(den > 0, self.index_rate, 0).astype(np.float32)
-                feats = torch.from_numpy(q + rate * (blend - q)).to(self.device, dtype=self.dtype)[None]
-            feats = feats.repeat_interleave(2, dim=1)
-
-            p_len = feats.shape[1]
-
+            p_len = feats.shape[1] * 2
             # FCPE F0 extraction on CUDA GPU
             f0_t = self.fcpe.infer(
                 ctx_16k_t.unsqueeze(0).unsqueeze(-1),
@@ -258,6 +284,23 @@ class RVCv2InferenceSession:
             # Suppress isolated octave errors without quantizing sustained pitch.
             from scipy.ndimage import median_filter
             f0_np = median_filter(f0_np, size=3, mode="nearest")
+            air = _air_mask(clean, f0_np)
+            f0_np[air > 0.65] = 0
+            # Blend neighbours on the native 20 ms grid. A hard nearest match can
+            # jump between unrelated vowels every frame.
+            if self.index is not None:
+                q = feats[0].float().cpu().numpy()
+                dist, ids, vectors = self.index.search_and_reconstruct(q, min(8, self.index.ntotal))
+                w = np.where(ids >= 0, np.maximum(dist, 1e-4) ** -2, 0)
+                den = w.sum(1, keepdims=True)
+                w /= np.maximum(den, 1e-20)
+                vectors[ids < 0] = 0
+                blend = np.einsum("ij,ijk->ik", w, vectors)
+                rate = np.where(den > 0, self.index_rate, 0).astype(np.float32)
+                rate *= 1 - air.reshape(-1, 2).mean(axis=1, keepdims=True)
+                feats = torch.from_numpy(q + rate * (blend - q)).to(self.device, dtype=self.dtype)[None]
+            feats = feats.repeat_interleave(2, dim=1)
+
             pitch = torch.from_numpy(_f0_to_coarse(f0_np)).unsqueeze(0).to(self.device)
             nsff0 = torch.from_numpy(f0_np.astype(np.float32)).unsqueeze(0).to(self.device)
             plen_t = torch.tensor([p_len], device=self.device, dtype=torch.long)
@@ -310,8 +353,19 @@ class RVCv2InferenceSession:
         out_rms = np.sqrt((audio_power[right-ref_pos+pos] - audio_power[left-ref_pos+pos]) / (6 * hop))
         target = 0.085 * np.clip(rms / 0.0016, 0, 2.5) ** 0.5
         balance = np.clip((target / (out_rms + 0.001)) ** 0.78, 0.35, 3.5)
-        gain = balance * np.clip((rms - self.floor) / max(3 * self.floor, 1e-6), 0, 1)
-        segment *= np.interp(np.arange(len(segment)), centers, gain)
+        gate = np.clip((rms - self.floor) / max(3 * self.floor, 1e-6), 0, 1)
+        gain = balance * gate
+        samples = np.arange(len(segment))
+        segment *= np.interp(samples, centers, gain)
+        # Only synthesize the air component where the microphone is aperiodic.
+        # Use the same SOLA offset and gate as speech so neither drifts nor leaks.
+        mix = np.interp((ref_pos + samples) / (2 * hop), np.arange(len(air)), air)
+        if mix.max() > 0.01:
+            mic = self.ctx_io[ref_pos:ref_pos + len(segment)]
+            breath = _render_air(mic, segment, 2 * hop, self.air_rng)
+            volume = np.minimum(0.32 * target, 12 * rms) * gate
+            breath *= np.interp(samples, centers, volume)
+            segment += mix * (breath - segment)
         segment[:fl] = self.prev_tail * self.fade_out + segment[:fl] * self.fade_in
         self.prev_tail[:] = segment[n:]
         chunk = segment[:n]
